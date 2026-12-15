@@ -1,0 +1,22 @@
+[Unit]
+Description=HornbillOS privileged helper
+Before=hornbillos.service
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/node /usr/lib/hornbillos/helper/dist/main.js
+Restart=on-failure
+RestartSec=2
+
+# /run/hornbillos holds the socket. The socket itself is root:hornbillos 0660.
+RuntimeDirectory=hornbillos
+RuntimeDirectoryMode=0755
+
+# Runs as root by design (it will format drives, manage users and shares),
+# so keep it small and only allow what it needs as actions are added.
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
