@@ -54,8 +54,9 @@ class _ConnectHelpState extends State<ConnectHelp> {
     final text = Theme.of(context).textTheme;
 
     final (address, steps, fallback) = switch (_device) {
+      // Windows finds the server by its mDNS name; the plain name needs NetBIOS, which is off.
       DeviceKind.windows => (
-        _windows(_host),
+        _windows('$_host.local'),
         [
           'Open File Explorer.',
           'Click the address bar at the top, type the address below, and press Enter.',

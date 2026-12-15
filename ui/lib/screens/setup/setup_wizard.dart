@@ -169,7 +169,7 @@ class _ServerStepState extends State<_ServerStep> {
       children: [
         HTextField(
           label: 'Server name',
-          description: 'On Windows you will find it as \\\\${_name.text.isEmpty ? 'name' : _name.text.trim().toLowerCase()}',
+          description: 'On Windows you will find it as \\\\${_name.text.isEmpty ? 'name' : _name.text.trim().toLowerCase()}.local',
           controller: _name,
           startContent: const Icon(Symbols.dns_rounded, size: 20),
           errorText: _nameError,
