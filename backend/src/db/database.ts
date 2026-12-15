@@ -76,6 +76,17 @@ const migrations: string[] = [
   );
   CREATE INDEX activity_at ON activity(at);
   `,
+
+  // 3: network sharing options per folder
+  `
+  -- 1: shared on the network (the default)
+  ALTER TABLE folders ADD COLUMN network INTEGER NOT NULL DEFAULT 1;
+  -- 1: anyone on the network may open it read-only, without signing in
+  ALTER TABLE folders ADD COLUMN guest INTEGER NOT NULL DEFAULT 0;
+  -- 1: Macs may back up to it with Time Machine
+  ALTER TABLE folders ADD COLUMN time_machine INTEGER NOT NULL DEFAULT 0;
+  UPDATE folders SET time_machine = 1 WHERE kind = 'shared' AND name = 'Backups' COLLATE NOCASE;
+  `,
 ];
 
 /** Small helpers for the settings table. */

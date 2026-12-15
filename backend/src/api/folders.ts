@@ -44,7 +44,10 @@ export async function folderRoutes(app: FastifyInstance, ctx: AppContext): Promi
     },
   );
 
-  app.patch<{ Params: { id: number }; Body: { name?: string; access?: AccessEntry[] } }>(
+  app.patch<{
+    Params: { id: number };
+    Body: { name?: string; access?: AccessEntry[]; network?: boolean; guest?: boolean; timeMachine?: boolean };
+  }>(
     '/api/folders/:id',
     {
       ...admin,
@@ -53,14 +56,24 @@ export async function folderRoutes(app: FastifyInstance, ctx: AppContext): Promi
         body: {
           type: 'object',
           additionalProperties: false,
-          properties: { name: { type: 'string', minLength: 1, maxLength: 64 }, access: accessSchema },
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: 64 },
+            access: accessSchema,
+            network: { type: 'boolean' },
+            guest: { type: 'boolean' },
+            timeMachine: { type: 'boolean' },
+          },
         },
       },
     },
     async (request) => {
       const { id } = request.params;
-      if (request.body.name !== undefined) await ctx.folders.rename(id, request.body.name, me(request));
-      if (request.body.access !== undefined) await ctx.folders.setAccess(id, request.body.access, me(request));
+      const { name, access, network, guest, timeMachine } = request.body;
+      if (name !== undefined) await ctx.folders.rename(id, name, me(request));
+      if (access !== undefined) await ctx.folders.setAccess(id, access, me(request));
+      if (network !== undefined || guest !== undefined || timeMachine !== undefined) {
+        await ctx.folders.setNetworkOptions(id, { network, guest, timeMachine }, me(request));
+      }
       return { folder: ctx.folders.get(id, me(request)) };
     },
   );

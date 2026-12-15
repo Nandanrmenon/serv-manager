@@ -35,4 +35,6 @@ export interface SystemProvider {
   readonly mode: 'mock' | 'real';
   info(): Promise<SystemInfo>;
   stats(): Promise<SystemStats>;
+  /** The server's IPv4 addresses on the local network, for "connect by address". */
+  addresses(): string[];
 }

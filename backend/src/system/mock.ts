@@ -27,6 +27,10 @@ export class MockSystem implements SystemProvider {
     this.helper = helper;
   }
 
+  addresses(): string[] {
+    return ['192.168.1.20'];
+  }
+
   async info(): Promise<SystemInfo> {
     return {
       hostname: this.helper.hostname,

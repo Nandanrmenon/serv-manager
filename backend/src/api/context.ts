@@ -7,6 +7,7 @@ import type { ActivityLog } from '../services/activity.ts';
 import type { FolderService } from '../services/folders.ts';
 import type { JobRunner } from '../services/jobs.ts';
 import type { SettingsService } from '../services/settings.ts';
+import type { SharingService } from '../services/sharing.ts';
 import type { StorageService } from '../services/storage.ts';
 import type { UserService } from '../services/users.ts';
 import type { StatsHub } from '../system/stats-hub.ts';
@@ -26,6 +27,7 @@ export interface AppContext {
   users: UserService;
   storage: StorageService;
   settings: SettingsService;
+  sharing: SharingService;
 }
 
 declare module 'fastify' {

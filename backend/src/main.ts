@@ -43,4 +43,6 @@ ctx.users
   .reconcileAccounts()
   .catch((err: unknown) => app.log.warn({ err }, 'Could not check user accounts'))
   .then(() => ctx.storage.resumeSetup())
-  .catch((err: unknown) => app.log.warn({ err }, 'Could not finish storage setup'));
+  .catch((err: unknown) => app.log.warn({ err }, 'Could not finish storage setup'))
+  // Make Samba match the folders (e.g. after an update that changed the settings).
+  .then(() => ctx.sharing.schedule());

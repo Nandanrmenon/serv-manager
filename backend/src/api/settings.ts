@@ -23,7 +23,12 @@ export async function settingsRoutes(app: FastifyInstance, ctx: AppContext): Pro
         },
       },
     },
-    async (request) => ({ settings: await ctx.settings.update(request.body, me(request)) }),
+    async (request) => {
+      const settings = await ctx.settings.update(request.body, me(request));
+      // The server name is also its name on the network.
+      if (request.body.hostname !== undefined) ctx.sharing.schedule();
+      return { settings };
+    },
   );
 
   /** The wizard's last step (or "skip for now"). */

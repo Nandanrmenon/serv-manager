@@ -47,9 +47,19 @@ const fail = (code: string, message: string): never => {
  * and tests). State lives in memory and resets when the API restarts. Long
  * operations take a few seconds so progress screens can be seen.
  */
+export interface SharingApply {
+  enabled: boolean;
+  hostname: string;
+  shares: { id: number; name: string; guest: boolean; timeMachine: boolean }[];
+  personal: boolean;
+}
+
 export class MockHelper implements Helper {
   readonly speed: number;
   hostname = 'hornbill';
+
+  /** The last sharing configuration applied (null: never). */
+  sharing: (SharingApply & { running: boolean }) | null = null;
   timezone = 'UTC';
   disks: MockDisk[] = [
     { name: 'nvme0n1', model: 'Samsung SSD 980 250GB', serial: 'S64DNX0R123456', size: 250 * GB, rota: false, tran: 'nvme', system: true },
@@ -232,11 +242,11 @@ export class MockHelper implements Helper {
       return { path };
     },
 
-    'folders.setMembers': (p: { id: number; edit: string[]; view: string[] }) => {
+    'folders.setMembers': (p: { id: number; edit: string[]; view: string[]; guest?: boolean }) => {
       for (const u of [...p.edit, ...p.view]) this.requireUser(u);
       if (!this.groups.has(`hbf${p.id}-edit`)) fail('not_found', 'That folder does not exist');
       this.groups.set(`hbf${p.id}-edit`, [...p.edit]);
-      this.groups.set(`hbf${p.id}-view`, [...p.view]);
+      this.groups.set(`hbf${p.id}-view`, [...p.view, ...(p.guest ? ['hornbill-guest'] : [])]);
       return { ok: true };
     },
 
@@ -266,6 +276,25 @@ export class MockHelper implements Helper {
       const folder = this.folders.get(this.path(p.location)) ?? fail('not_found', 'That folder does not exist');
       await this.wait(400);
       return { bytes: folder.bytes };
+    },
+
+    'sharing.apply': (p: SharingApply) => {
+      const on = p.enabled && this.pool !== null;
+      this.sharing = { ...p, running: on, shares: on ? p.shares : [], personal: on && p.personal };
+      return { running: on };
+    },
+
+    'sharing.status': () => {
+      const running = this.sharing?.running ?? false;
+      // A couple of devices, so the "connected now" list has something to show.
+      const shares = this.sharing?.shares.map((s) => s.name) ?? [];
+      const connections = running
+        ? [
+            { username: [...this.users.keys()][0] ?? 'alex', machine: '192.168.1.34', shares: ['My files', ...shares.slice(0, 1)] },
+            { username: [...this.users.keys()][1] ?? 'sam', machine: '192.168.1.52', shares: shares.slice(1, 2) },
+          ].filter((c) => c.shares.length > 0)
+        : [];
+      return { installed: true, running, connections };
     },
 
     'system.settings': () => ({ hostname: this.hostname, timezone: this.timezone }),

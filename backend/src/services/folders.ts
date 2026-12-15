@@ -24,7 +24,19 @@ export interface Folder {
   access: AccessEntry[];
   /** The viewing user's own access. */
   myAccess: AccessLevel | null;
+  /** Shared on the network (shared folders; personal folders always are, as "My files"). */
+  network: boolean;
+  /** Anyone on the network can open it read-only, without signing in. */
+  guest: boolean;
+  /** Macs can back up to it with Time Machine. */
+  timeMachine: boolean;
   createdAt: string;
+}
+
+export interface NetworkOptions {
+  network?: boolean;
+  guest?: boolean;
+  timeMachine?: boolean;
 }
 
 interface FolderRow {
@@ -33,23 +45,26 @@ interface FolderRow {
   name: string;
   owner_id: number | null;
   owner_name: string | null;
+  network: number;
+  guest: number;
+  time_machine: number;
   created_at: string;
 }
 
-/** Same rules as the helper (helper/src/validate.ts FOLDER_NAME). */
-const FOLDER_NAME = /^[\p{L}\p{N}](?:[\p{L}\p{N} _\-.()'&,+]{0,62}[\p{L}\p{N}_\-)'&+])?$/u;
-const RESERVED = new Set(['personal', 'lost+found']);
+/** Same rules as the helper (helper/src/validate.ts FOLDER_NAME): also valid Windows share names. */
+const FOLDER_NAME = /^[\p{L}\p{N}](?:[\p{L}\p{N} _\-.()'&]{0,62}[\p{L}\p{N}_\-)'&])?$/u;
+const RESERVED = new Set(['personal', 'lost+found', 'my files', 'recently deleted', 'global', 'homes', 'printers']);
 
-export const DEFAULT_FOLDERS: { name: string; adminsOnly: boolean }[] = [
-  { name: 'Documents', adminsOnly: false },
-  { name: 'Photos', adminsOnly: false },
-  { name: 'Media', adminsOnly: false },
-  { name: 'Backups', adminsOnly: true },
+export const DEFAULT_FOLDERS: { name: string; adminsOnly: boolean; timeMachine: boolean }[] = [
+  { name: 'Documents', adminsOnly: false, timeMachine: false },
+  { name: 'Photos', adminsOnly: false, timeMachine: false },
+  { name: 'Media', adminsOnly: false, timeMachine: false },
+  { name: 'Backups', adminsOnly: true, timeMachine: true },
 ];
 
 export function folderNameProblem(name: string): string | null {
   if (!FOLDER_NAME.test(name)) {
-    return 'Use letters, numbers, spaces and - _ . ( ) \' & , + (up to 64 characters, not starting or ending with a space or dot).';
+    return 'Use letters, numbers, spaces and - _ . ( ) \' & (up to 64 characters, not starting or ending with a space or dot).';
   }
   if (RESERVED.has(name.toLowerCase())) return `"${name}" is used by HornbillOS. Please pick another name.`;
   return null;
@@ -59,6 +74,9 @@ export function folderNameProblem(name: string): string | null {
 const DEFAULTS_DONE = 'folders.defaultsCreated';
 
 export class FolderService {
+  /** Called whenever what is shared on the network may have changed (see SharingService). */
+  onSharesChanged: () => void = () => undefined;
+
   private readonly db: Db;
   private readonly helper: Helper;
   private readonly activity: ActivityLog;
@@ -86,7 +104,8 @@ export class FolderService {
   private rows(where = '', ...args: (string | number)[]): FolderRow[] {
     return this.db
       .prepare(
-        `SELECT f.id, f.kind, f.name, f.owner_id, u.display_name AS owner_name, f.created_at
+        `SELECT f.id, f.kind, f.name, f.owner_id, u.display_name AS owner_name,
+                f.network, f.guest, f.time_machine, f.created_at
            FROM folders f LEFT JOIN users u ON u.id = f.owner_id ${where}
           ORDER BY f.kind = 'personal', f.name COLLATE NOCASE`,
       )
@@ -115,6 +134,9 @@ export class FolderService {
       path: loc.kind === 'shared' ? `/srv/storage/${loc.name}` : `/srv/storage/Personal/${loc.username}`,
       access: viewer.isAdmin && row.kind === 'shared' ? access : access.filter((a) => a.userId === viewer.id),
       myAccess: mine,
+      network: row.kind === 'personal' || row.network === 1,
+      guest: row.kind === 'shared' && row.guest === 1,
+      timeMachine: row.kind === 'shared' && row.time_machine === 1,
       createdAt: `${row.created_at.replace(' ', 'T')}Z`,
     };
   }
@@ -157,10 +179,12 @@ export class FolderService {
           WHERE a.folder_id = ? ORDER BY u.username`,
       )
       .all(folderId) as { username: string; level: AccessLevel }[];
+    const guest = this.db.prepare("SELECT 1 FROM folders WHERE id = ? AND kind = 'shared' AND guest = 1").get(folderId);
     await this.helper.call('folders.setMembers', {
       id: folderId,
       edit: rows.filter((r) => r.level === 'edit').map((r) => r.username),
       view: rows.filter((r) => r.level === 'view').map((r) => r.username),
+      guest: !!guest,
     });
   }
 
@@ -232,6 +256,7 @@ export class FolderService {
     });
     await this.materialize(id, { kind: 'shared', name });
     this.activity.record(actor, `Created the folder "${name}"`);
+    this.onSharesChanged();
     return id;
   }
 
@@ -248,6 +273,7 @@ export class FolderService {
       return folderId;
     });
     await this.materialize(id, { kind: 'personal', username: user.username });
+    this.onSharesChanged();
   }
 
   /** After storage is first set up: the default folders and everyone's personal folder. */
@@ -262,7 +288,8 @@ export class FolderService {
       const access = users
         .filter((u) => !folder.adminsOnly || u.is_admin === 1)
         .map((u) => ({ userId: u.id, level: 'edit' as const }));
-      await this.createShared(folder.name, access, null);
+      const id = await this.createShared(folder.name, access, null);
+      if (folder.timeMachine) this.db.prepare('UPDATE folders SET time_machine = 1 WHERE id = ?').run(id);
     }
     for (const user of users) await this.ensurePersonal(user);
     setSetting(this.db, DEFAULTS_DONE, '1');
@@ -277,6 +304,7 @@ export class FolderService {
   forgetAll(): void {
     this.db.exec('DELETE FROM folders');
     setSetting(this.db, DEFAULTS_DONE, '0');
+    this.onSharesChanged();
   }
 
   // ---- changing ----------------------------------------------------------
@@ -294,7 +322,51 @@ export class FolderService {
     await this.helper.call('folders.move', { from: { kind: 'shared', name: row.name }, to: { kind: 'shared', name } });
     this.db.prepare('UPDATE folders SET name = ? WHERE id = ?').run(name, id);
     this.activity.record(actor, `Renamed the folder "${row.name}" to "${name}"`);
+    this.onSharesChanged();
     return this.get(id, actor);
+  }
+
+  /** Network options of a shared folder: shared at all, open to guests, Time Machine. */
+  async setNetworkOptions(id: number, options: NetworkOptions, actor: SessionUser): Promise<Folder> {
+    const row = this.row(id);
+    if (row.kind !== 'shared') throw forbidden('Personal folders are always shared with just their owner, as "My files".');
+    const next = {
+      network: options.network ?? row.network === 1,
+      guest: options.guest ?? row.guest === 1,
+      timeMachine: options.timeMachine ?? row.time_machine === 1,
+    };
+    const changes: string[] = [];
+    if (next.network !== (row.network === 1)) changes.push(next.network ? 'shared it on the network' : 'stopped sharing it on the network');
+    if (next.guest !== (row.guest === 1)) changes.push(next.guest ? 'let anyone on the network view it' : 'turned off access without a password');
+    if (next.timeMachine !== (row.time_machine === 1)) changes.push(next.timeMachine ? 'turned on Mac backups' : 'turned off Mac backups');
+    if (changes.length === 0) return this.get(id, actor);
+
+    this.db
+      .prepare('UPDATE folders SET network = ?, guest = ?, time_machine = ? WHERE id = ?')
+      .run(Number(next.network), Number(next.guest), Number(next.timeMachine), id);
+    if (next.guest !== (row.guest === 1)) {
+      try {
+        await this.syncMembers(id);
+      } catch (err) {
+        this.db.prepare('UPDATE folders SET guest = ? WHERE id = ?').run(row.guest, id);
+        throw err;
+      }
+    }
+    this.activity.record(actor, `"${row.name}": ${changes.join(', ')}`);
+    this.onSharesChanged();
+    return this.get(id, actor);
+  }
+
+  /** What the network shares should be, for SharingService. */
+  networkShares(): { shares: { id: number; name: string; guest: boolean; timeMachine: boolean }[]; personal: boolean } {
+    const rows = this.db
+      .prepare("SELECT id, name, guest, time_machine FROM folders WHERE kind = 'shared' AND network = 1 ORDER BY name COLLATE NOCASE")
+      .all() as { id: number; name: string; guest: number; time_machine: number }[];
+    const personal = !!this.db.prepare("SELECT 1 FROM folders WHERE kind = 'personal' LIMIT 1").get();
+    return {
+      shares: rows.map((r) => ({ id: r.id, name: r.name, guest: r.guest === 1, timeMachine: r.time_machine === 1 })),
+      personal,
+    };
   }
 
   async size(id: number, viewer: SessionUser): Promise<number> {
@@ -318,6 +390,7 @@ export class FolderService {
     await this.helper.call('folders.delete', { id, location: { kind: 'shared', name: row.name } }, 600_000);
     this.db.prepare('DELETE FROM folders WHERE id = ?').run(id);
     this.activity.record(actor, `Deleted the folder "${row.name}" and everything in it`);
+    this.onSharesChanged();
   }
 
   /**
@@ -330,7 +403,7 @@ export class FolderService {
       .get(owner.id) as { id: number; name: string } | undefined;
     if (!row) return null;
 
-    const base = `${owner.displayName}'s files`.replace(/[^\p{L}\p{N} _\-.()'&,+]/gu, '').slice(0, 56).trim();
+    const base = `${owner.displayName}'s files`.replace(/[^\p{L}\p{N} _\-.()'&]/gu, '').slice(0, 56).trim();
     let name = folderNameProblem(base) ? `${owner.username} files` : base;
     for (let n = 2; this.nameTaken(name); n++) name = `${base.slice(0, 52)} (${n})`;
 
@@ -346,6 +419,7 @@ export class FolderService {
       this.writeAccess(row.id, admins.map((a) => ({ userId: a.id, level: 'edit' })));
     });
     await this.syncMembers(row.id);
+    this.onSharesChanged();
     return name;
   }
 
@@ -356,6 +430,7 @@ export class FolderService {
     if (!row) return;
     await this.helper.call('folders.delete', { id: row.id, location: { kind: 'personal', username: row.name } }, 600_000);
     this.db.prepare('DELETE FROM folders WHERE id = ?').run(row.id);
+    this.onSharesChanged();
   }
 
   /** Folders a user can open, so their groups can be updated when the user leaves. */

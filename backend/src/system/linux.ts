@@ -28,6 +28,14 @@ export class LinuxSystem implements SystemProvider {
   private lastCpu: CpuSample | null = null;
   private lastNet: NetSample | null = null;
 
+  addresses(): string[] {
+    return Object.entries(os.networkInterfaces())
+      .filter(([name]) => !VIRTUAL_NIC.test(name))
+      .flatMap(([, list]) => list ?? [])
+      .filter((a) => a.family === 'IPv4' && !a.internal)
+      .map((a) => a.address);
+  }
+
   async info(): Promise<SystemInfo> {
     const cpus = os.cpus();
     return {

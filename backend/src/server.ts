@@ -8,6 +8,7 @@ import { authRoutes } from './api/auth.ts';
 import type { AppContext } from './api/context.ts';
 import { folderRoutes } from './api/folders.ts';
 import { settingsRoutes } from './api/settings.ts';
+import { sharingRoutes } from './api/sharing.ts';
 import { storageRoutes } from './api/storage.ts';
 import { systemRoutes } from './api/system.ts';
 import { userRoutes } from './api/users.ts';
@@ -20,6 +21,7 @@ import { AppError, helperErrorStatus } from './services/errors.ts';
 import { FolderService } from './services/folders.ts';
 import { JobRunner } from './services/jobs.ts';
 import { SettingsService } from './services/settings.ts';
+import { SharingService } from './services/sharing.ts';
 import { StorageService } from './services/storage.ts';
 import { UserService } from './services/users.ts';
 import { createSystem } from './system/index.ts';
@@ -31,6 +33,8 @@ export interface ServerOverrides {
   helper?: Helper;
   system?: SystemProvider;
   jobPollMs?: number;
+  /** Delay before applying sharing changes (tests use 0). */
+  sharingDelayMs?: number;
 }
 
 export async function buildServer(
@@ -58,6 +62,11 @@ export async function buildServer(
   const users = new UserService({ db, helper, sessions, folders, activity }, app.log);
   const storage = new StorageService({ helper, jobs, folders, users, activity }, overrides.jobPollMs);
   const settings = new SettingsService(db, helper, activity);
+  const sharing = new SharingService(
+    { db, helper, folders, settings, activity, addresses: () => system.addresses() },
+    app.log,
+    overrides.sharingDelayMs,
+  );
 
   const ctx: AppContext = {
     config,
@@ -72,6 +81,7 @@ export async function buildServer(
     users,
     storage,
     settings,
+    sharing,
   };
 
   app.decorateRequest('user', null);
@@ -109,10 +119,14 @@ export async function buildServer(
   await folderRoutes(app, ctx);
   await userRoutes(app, ctx);
   await settingsRoutes(app, ctx);
+  await sharingRoutes(app, ctx);
 
   await serveUi(app, config.uiDir);
 
-  app.addHook('onClose', async () => db.close());
+  app.addHook('onClose', async () => {
+    await sharing.idle();
+    db.close();
+  });
   return { app, ctx };
 }
 
