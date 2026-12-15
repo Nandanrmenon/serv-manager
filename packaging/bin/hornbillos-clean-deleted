@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Empties "Recently deleted" in every shared and personal folder: files deleted
+# over the network more than DAYS days ago are removed for good.
+#
+#   /srv/storage/<Folder>/Recently deleted
+#   /srv/storage/Personal/<user>/Recently deleted
+#
+# find never follows symbolic links here (-P is the default), so a link placed
+# inside a folder cannot make this delete anything outside it.
+set -euo pipefail
+
+ROOT=/srv/storage
+DAYS="${DAYS:-30}"
+
+mountpoint -q "$ROOT" || exit 0
+
+find "$ROOT" -mindepth 2 -maxdepth 3 -type d -name 'Recently deleted' -print0 |
+  while IFS= read -r -d '' dir; do
+    find "$dir" -mindepth 1 \( -type f -o -type l \) -mtime +"$DAYS" -delete
+    # Then the folders that are now empty (deepest first).
+    find "$dir" -mindepth 1 -depth -type d -empty -delete
+  done

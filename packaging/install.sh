@@ -44,24 +44,42 @@ log "Node.js $(node -v)"
 # ---- System packages -------------------------------------------------------
 # btrfs-progs: storage pool. acl: folder permissions. samba: network shares.
 PACKAGES=(btrfs-progs acl samba)
+# The server shows up by itself in Windows "Network" (wsdd) and the Mac Finder
+# (avahi). Without them sharing still works by address, so they are optional.
+OPTIONAL=(wsdd avahi-daemon)
+
+is_installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; }
 missing=()
-for pkg in "${PACKAGES[@]}"; do
-  dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' || missing+=("$pkg")
+for pkg in "${PACKAGES[@]}" "${OPTIONAL[@]}"; do
+  is_installed "$pkg" || missing+=("$pkg")
 done
 if ((${#missing[@]})); then
   log "Installing ${missing[*]}"
   apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}"
+  for pkg in "${PACKAGES[@]}"; do
+    is_installed "$pkg" || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$pkg"
+  done
+  for pkg in "${OPTIONAL[@]}"; do
+    is_installed "$pkg" || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$pkg" ||
+      echo "Note: could not install $pkg; the server may not appear by name on the network." >&2
+  done
 fi
 
-# Network sharing is switched on by HornbillOS once it is set up (milestone 3).
-# Until then Samba stays off; installing it only provides smbpasswd.
+# HornbillOS starts Samba itself once storage is set up (and writes this marker).
+# Until then it stays off, so a fresh install shares nothing.
 if [[ ! -f /etc/hornbillos/sharing-managed ]]; then
-  systemctl disable --now --quiet smbd.service nmbd.service 2>/dev/null || true
+  systemctl disable --now --quiet smbd.service nmbd.service wsdd.service 2>/dev/null || true
 fi
 
 # Every account HornbillOS manages belongs to this group.
 groupadd --force hornbill-users
+
+# Network guests ("anyone on my network can view") act as this account. It has
+# no password and no shell, and can only read folders that allow guests.
+if ! id hornbill-guest >/dev/null 2>&1; then
+  useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin \
+    --comment "HornbillOS network guest" hornbill-guest
+fi
 
 # ---- Service account -------------------------------------------------------
 if ! id hornbillos >/dev/null 2>&1; then
@@ -73,6 +91,8 @@ fi
 # ---- Files -----------------------------------------------------------------
 log "Installing files to $PREFIX and $UI_DIR"
 install -d -m 0755 "$PREFIX" /usr/share/hornbillos /etc/hornbillos
+install -d -m 0755 "$PREFIX/bin"
+install -m 0755 "$HERE"/bin/* "$PREFIX/bin/"
 for part in backend helper; do
   rm -rf "$PREFIX/$part.new"
   install -d "$PREFIX/$part.new"
@@ -105,7 +125,7 @@ log "Installing services"
 install -m 0644 "$HERE"/systemd/*.service "$HERE"/systemd/*.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --quiet hornbillos-helper.service hornbillos.service
-systemctl enable --now --quiet hornbillos-scrub.timer
+systemctl enable --now --quiet hornbillos-scrub.timer hornbillos-clean-deleted.timer
 systemctl restart hornbillos-helper.service
 systemctl restart hornbillos.service
 

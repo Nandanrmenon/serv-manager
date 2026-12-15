@@ -78,6 +78,7 @@ Settings live in `/etc/hornbillos/hornbillos.env`. State is in `/var/lib/hornbil
 1. **Skeleton:** API, root helper, sign-in, live dashboard, drive list. *(done)*
 2. **Setup wizard, users, storage and folders:** btrfs pool (two or more drives mirrored, or
    combined for space), default and personal folders, members and administrators. *(done)*
-3. Network shares (SMB for Windows/Mac, NFS).
+3. **Network sharing:** SMB for Windows, Mac and phones, found automatically on the
+   network; optional guest access, a 30-day "Recently deleted", Time Machine. *(done)*
 4. App Store: Docker Compose apps and curated apt packages.
 5. Installer ISO: unattended Ubuntu install that boots into the setup wizard.

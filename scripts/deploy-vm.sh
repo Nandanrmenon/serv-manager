@@ -28,11 +28,12 @@ fi
 
 log "Packing"
 PKG="$STAGE/hornbillos"
-mkdir -p "$PKG/backend" "$PKG/helper" "$PKG/systemd"
+mkdir -p "$PKG/backend" "$PKG/helper" "$PKG/systemd" "$PKG/bin"
 cp -r "$ROOT/backend/dist" "$ROOT/backend/package.json" "$PKG/backend/"
 cp -r "$ROOT/helper/dist" "$ROOT/helper/package.json" "$PKG/helper/"
 cp -r "$ROOT/ui/build/web" "$PKG/ui"
 cp "$ROOT/packaging/systemd/"*.service "$ROOT/packaging/systemd/"*.timer "$PKG/systemd/"
+cp "$ROOT/packaging/bin/"* "$PKG/bin/"
 cp "$ROOT/packaging/install.sh" "$PKG/install.sh"
 tar -C "$STAGE" -czf "$STAGE/hornbillos.tar.gz" hornbillos
 

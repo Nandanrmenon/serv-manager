@@ -1,0 +1,9 @@
+[Unit]
+Description=HornbillOS: empty "Recently deleted" (files deleted over the network)
+ConditionPathIsMountPoint=/srv/storage
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/lib/hornbillos/bin/hornbillos-clean-deleted
