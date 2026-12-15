@@ -1,6 +1,11 @@
 import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 
+/** Anything that can run helper actions: the real socket client, or the mock. */
+export interface Helper {
+  call<T>(action: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<T>;
+}
+
 /**
  * Talks to hornbillos-helper, the small root process that performs the
  * privileged actions. Protocol: one JSON object per line in each direction.
@@ -8,7 +13,7 @@ import { randomUUID } from 'node:crypto';
  *   response: { id, ok: true, result } | { id, ok: false, error }
  * The helper only accepts actions on its allowlist; see helper/src/actions.
  */
-export class HelperClient {
+export class HelperClient implements Helper {
   private readonly socketPath: string;
 
   constructor(socketPath: string) {

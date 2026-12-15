@@ -8,7 +8,6 @@ export async function systemRoutes(app: FastifyInstance, ctx: AppContext): Promi
 
   app.get('/api/system/stats', auth, async () => ctx.statsHub.current());
 
-  app.get('/api/system/disks', auth, async () => ({ disks: await ctx.system.disks() }));
 
   /**
    * Live stats for the dashboard. Browsers cannot set headers on a WebSocket,

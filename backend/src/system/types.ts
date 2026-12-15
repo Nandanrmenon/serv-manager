@@ -31,33 +31,8 @@ export interface VolumeUsage {
   used: number;
 }
 
-export type DiskKind = 'hdd' | 'ssd' | 'nvme' | 'usb' | 'virtual' | 'unknown';
-
-export interface Disk {
-  /** Kernel name, e.g. "sda". */
-  name: string;
-  path: string;
-  model: string;
-  serial: string;
-  size: number;
-  kind: DiskKind;
-  /** The disk the OS is installed on; never offered for storage. */
-  isSystem: boolean;
-  partitions: Partition[];
-}
-
-export interface Partition {
-  name: string;
-  path: string;
-  size: number;
-  fsType: string | null;
-  label: string | null;
-  mountPoint: string | null;
-}
-
 export interface SystemProvider {
   readonly mode: 'mock' | 'real';
   info(): Promise<SystemInfo>;
   stats(): Promise<SystemStats>;
-  disks(): Promise<Disk[]>;
 }

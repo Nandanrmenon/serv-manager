@@ -2,6 +2,13 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { SessionStore, SessionUser } from '../auth/sessions.ts';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/database.ts';
+import type { Helper } from '../helper/client.ts';
+import type { ActivityLog } from '../services/activity.ts';
+import type { FolderService } from '../services/folders.ts';
+import type { JobRunner } from '../services/jobs.ts';
+import type { SettingsService } from '../services/settings.ts';
+import type { StorageService } from '../services/storage.ts';
+import type { UserService } from '../services/users.ts';
 import type { StatsHub } from '../system/stats-hub.ts';
 import type { SystemProvider } from '../system/types.ts';
 
@@ -9,9 +16,16 @@ import type { SystemProvider } from '../system/types.ts';
 export interface AppContext {
   config: Config;
   db: Db;
+  helper: Helper;
   sessions: SessionStore;
   system: SystemProvider;
   statsHub: StatsHub;
+  activity: ActivityLog;
+  jobs: JobRunner;
+  folders: FolderService;
+  users: UserService;
+  storage: StorageService;
+  settings: SettingsService;
 }
 
 declare module 'fastify' {
@@ -48,3 +62,15 @@ export function requireAdmin(ctx: AppContext) {
     }
   };
 }
+
+/** The signed-in user; only call after requireUser/requireAdmin. */
+export function me(request: FastifyRequest): SessionUser {
+  return request.user!;
+}
+
+/** Route param ":id" as a positive integer. */
+export const idParams = {
+  type: 'object',
+  required: ['id'],
+  properties: { id: { type: 'integer', minimum: 1 } },
+} as const;

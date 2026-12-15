@@ -1,16 +1,8 @@
 import type { FastifyInstance } from 'fastify';
-import { hashPassword, passwordProblem, verifyPassword } from '../auth/passwords.ts';
-import type { SessionUser } from '../auth/sessions.ts';
+import { hashPassword } from '../auth/passwords.ts';
+import { USERNAME_PATTERN } from '../services/users.ts';
 import { PRODUCT_NAME, PRODUCT_VERSION } from '../version.ts';
-import { bearerToken, requireUser, type AppContext } from './context.ts';
-
-/** Usernames become Linux accounts later, so they follow Linux rules. */
-const USERNAME_PATTERN = '^[a-z_][a-z0-9_-]{0,31}$';
-const RESERVED = new Set([
-  'root', 'daemon', 'bin', 'sys', 'sync', 'games', 'man', 'lp', 'mail', 'news', 'uucp', 'proxy',
-  'www-data', 'backup', 'list', 'irc', 'nobody', 'systemd-network', 'messagebus', 'sshd', 'syslog',
-  'hornbillos', 'admin', 'docker', 'ubuntu',
-]);
+import { bearerToken, me, requireUser, type AppContext } from './context.ts';
 
 const credentialsSchema = {
   type: 'object',
@@ -30,6 +22,16 @@ const createAdminSchema = {
     username: { type: 'string', pattern: USERNAME_PATTERN },
     displayName: { type: 'string', minLength: 1, maxLength: 64 },
     password: { type: 'string', minLength: 1, maxLength: 256 },
+  },
+} as const;
+
+const changePasswordSchema = {
+  type: 'object',
+  required: ['currentPassword', 'newPassword'],
+  additionalProperties: false,
+  properties: {
+    currentPassword: { type: 'string', minLength: 1, maxLength: 256 },
+    newPassword: { type: 'string', minLength: 1, maxLength: 256 },
   },
 } as const;
 
@@ -56,19 +58,18 @@ class LoginThrottle {
   }
 }
 
-function userCount(ctx: AppContext): number {
-  return (ctx.db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
-}
+/** A valid hash of a random password, used only to equalise login timing. */
+const DUMMY_HASH = await hashPassword(crypto.randomUUID());
 
 export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   const throttle = new LoginThrottle();
 
-  /** Public: lets the UI decide between the setup wizard and the login screen. */
+  /** Public: lets the UI decide between creating the first account and signing in. */
   app.get('/api/health', async () => ({
     ok: true,
     product: PRODUCT_NAME,
     version: PRODUCT_VERSION,
-    setupRequired: userCount(ctx) === 0,
+    setupRequired: ctx.users.count() === 0,
     systemMode: ctx.system.mode,
   }));
 
@@ -77,35 +78,21 @@ export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise
     '/api/setup/admin',
     { schema: { body: createAdminSchema } },
     async (request, reply) => {
-      const { username, displayName, password } = request.body;
-      if (RESERVED.has(username)) {
-        return reply.code(400).send({ error: 'invalid_username', message: `"${username}" is reserved by the system.` });
+      if (ctx.users.count() > 0) {
+        return reply.code(409).send({ error: 'already_set_up', message: 'This server is already set up.' });
       }
-      const problem = passwordProblem(password);
-      if (problem) return reply.code(400).send({ error: 'weak_password', message: problem });
-
-      const passwordHash = await hashPassword(password);
-      // Check and insert in one transaction so two browsers cannot both create the first admin.
-      ctx.db.exec('BEGIN IMMEDIATE');
-      let userId: number;
-      try {
-        if (userCount(ctx) > 0) {
-          ctx.db.exec('ROLLBACK');
-          return reply.code(409).send({ error: 'already_set_up', message: 'This server is already set up.' });
-        }
-        const result = ctx.db
-          .prepare('INSERT INTO users (username, display_name, password_hash, is_admin) VALUES (?, ?, ?, 1)')
-          .run(username, displayName.trim(), passwordHash);
-        userId = Number(result.lastInsertRowid);
-        ctx.db.exec('COMMIT');
-      } catch (err) {
-        ctx.db.exec('ROLLBACK');
-        throw err;
-      }
-      request.log.info({ username }, 'First administrator created');
-      const session = ctx.sessions.create(userId);
-      const user: SessionUser = { id: userId, username, displayName: displayName.trim(), isAdmin: true };
-      return reply.code(201).send({ ...session, user });
+      const user = await ctx.users.create({ ...request.body, isAdmin: true, access: [] }, null);
+      ctx.activity.record(
+        { id: user.id, username: user.username, displayName: user.displayName, isAdmin: true },
+        'Created the first administrator account',
+      );
+      request.log.info({ username: user.username }, 'First administrator created');
+      const session = ctx.sessions.create(user.id);
+      return reply.code(201).send({
+        ...session,
+        user: { id: user.id, username: user.username, displayName: user.displayName, isAdmin: true },
+        setupComplete: ctx.settings.setupComplete(),
+      });
     },
   );
 
@@ -120,24 +107,25 @@ export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise
         return reply.code(429).send({ error: 'too_many_attempts', message: 'Too many attempts. Please wait a moment.' });
       }
 
-      const row = ctx.db
-        .prepare('SELECT id, username, display_name, password_hash, is_admin FROM users WHERE username = ?')
-        .get(request.body.username.trim()) as
-        | { id: number; username: string; display_name: string; password_hash: string; is_admin: number }
-        | undefined;
-      // Verify against a dummy hash when the user is unknown, so timing does not reveal valid usernames.
-      const ok = await verifyPassword(request.body.password, row?.password_hash ?? DUMMY_HASH).catch(() => false);
-      if (!row || !ok) {
+      const result = await ctx.users.authenticate(request.body.username, request.body.password, DUMMY_HASH);
+      if (result === null) {
         throttle.fail(key);
         request.log.warn({ username: request.body.username }, 'Failed login');
         return reply.code(401).send({ error: 'invalid_credentials', message: 'Wrong username or password.' });
       }
+      if (result === 'disabled') {
+        return reply
+          .code(403)
+          .send({ error: 'account_disabled', message: 'This account has been turned off. Ask an administrator.' });
+      }
 
       throttle.succeed(key);
-      const session = ctx.sessions.create(row.id);
+      await ctx.users.afterSignIn(result.id, request.body.password);
+      const session = ctx.sessions.create(result.id);
       return {
         ...session,
-        user: { id: row.id, username: row.username, displayName: row.display_name, isAdmin: row.is_admin === 1 },
+        user: { id: result.id, username: result.username, displayName: result.display_name, isAdmin: result.is_admin === 1 },
+        setupComplete: ctx.settings.setupComplete(),
       };
     },
   );
@@ -148,8 +136,22 @@ export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise
     return reply.code(204).send();
   });
 
-  app.get('/api/auth/me', { preHandler: requireUser(ctx) }, async (request) => ({ user: request.user }));
-}
+  app.get('/api/auth/me', { preHandler: requireUser(ctx) }, async (request) => ({
+    user: request.user,
+    setupComplete: ctx.settings.setupComplete(),
+  }));
 
-/** A valid hash of a random password, used only to equalise login timing. */
-const DUMMY_HASH = await hashPassword(crypto.randomUUID());
+  app.post<{ Body: { currentPassword: string; newPassword: string } }>(
+    '/api/auth/password',
+    { preHandler: requireUser(ctx), schema: { body: changePasswordSchema } },
+    async (request, reply) => {
+      await ctx.users.changeOwnPassword(
+        me(request),
+        request.body.currentPassword,
+        request.body.newPassword,
+        bearerToken(request)!,
+      );
+      return reply.code(204).send();
+    },
+  );
+}

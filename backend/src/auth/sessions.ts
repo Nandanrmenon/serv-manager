@@ -53,6 +53,13 @@ export class SessionStore {
     this.db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(token));
   }
 
+  /** Signs a user out everywhere, optionally except the current session. */
+  revokeAll(userId: number, exceptToken?: string): void {
+    this.db
+      .prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?')
+      .run(userId, exceptToken ? hashToken(exceptToken) : '');
+  }
+
   purgeExpired(): void {
     this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(new Date().toISOString());
   }

@@ -29,7 +29,80 @@ const migrations: string[] = [
     value TEXT NOT NULL
   );
   `,
+
+  // 2: users become real accounts; folders, access, background jobs, activity log
+  `
+  ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;
+  -- 0 until the user's share password has been stored on the system (done at sign-in if missed)
+  ALTER TABLE users ADD COLUMN share_synced INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TABLE folders (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind        TEXT NOT NULL CHECK (kind IN ('shared', 'personal')),
+    -- shared: the folder name (also its directory name); personal: the owner's username
+    name        TEXT NOT NULL,
+    owner_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE UNIQUE INDEX folders_shared_name ON folders(name COLLATE NOCASE) WHERE kind = 'shared';
+  CREATE UNIQUE INDEX folders_personal_owner ON folders(owner_id) WHERE kind = 'personal';
+
+  CREATE TABLE folder_access (
+    folder_id  INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    level      TEXT NOT NULL CHECK (level IN ('edit', 'view')),
+    PRIMARY KEY (folder_id, user_id)
+  );
+
+  CREATE TABLE jobs (
+    id           TEXT PRIMARY KEY,
+    kind         TEXT NOT NULL,
+    title        TEXT NOT NULL,
+    status       TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')),
+    progress     REAL,
+    message      TEXT,
+    error        TEXT,
+    created_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    finished_at  TEXT
+  );
+
+  CREATE TABLE activity (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    at        TEXT NOT NULL DEFAULT (datetime('now')),
+    user_id   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    username  TEXT,
+    message   TEXT NOT NULL
+  );
+  CREATE INDEX activity_at ON activity(at);
+  `,
 ];
+
+/** Small helpers for the settings table. */
+export function getSetting(db: Db, key: string): string | null {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
+  return row?.value ?? null;
+}
+
+export function setSetting(db: Db, key: string, value: string): void {
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(
+    key,
+    value,
+  );
+}
+
+/** Runs fn inside a transaction (synchronous; node:sqlite is synchronous). */
+export function transaction<T>(db: Db, fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
 
 export type Db = DatabaseSync;
 

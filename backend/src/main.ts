@@ -36,3 +36,11 @@ try {
   app.log.error({ err }, 'Failed to start');
   process.exit(1);
 }
+
+// Make sure every user has their Linux account (e.g. after an update or a restore).
+// Then finish storage setup if it was interrupted.
+ctx.users
+  .reconcileAccounts()
+  .catch((err: unknown) => app.log.warn({ err }, 'Could not check user accounts'))
+  .then(() => ctx.storage.resumeSetup())
+  .catch((err: unknown) => app.log.warn({ err }, 'Could not finish storage setup'));

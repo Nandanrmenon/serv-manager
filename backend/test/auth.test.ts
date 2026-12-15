@@ -6,7 +6,9 @@ import { after, before, test } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { hashPassword, verifyPassword } from '../src/auth/passwords.ts';
 import { loadConfig } from '../src/config.ts';
+import { MockHelper } from '../src/helper/mock.ts';
 import { buildServer } from '../src/server.ts';
+import { MockSystem } from '../src/system/mock.ts';
 
 test('password hashes verify only the right password', async () => {
   const hash = await hashPassword('correct horse');
@@ -23,7 +25,8 @@ before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hornbill-test-'));
   process.env.HORNBILL_SYSTEM = 'mock';
   process.env.HORNBILL_LOG_LEVEL = 'silent';
-  ({ app } = await buildServer({ ...loadConfig(), dataDir, uiDir: '' }));
+  const helper = new MockHelper({ speed: 0 });
+  ({ app } = await buildServer({ ...loadConfig(), dataDir, uiDir: '' }, { helper, system: new MockSystem(helper) }));
 });
 
 after(async () => {
@@ -69,7 +72,7 @@ test('first-run setup, sign-in and protected routes', async () => {
   assert.notEqual(token, setupToken);
 
   const auth = { authorization: `Bearer ${token}` };
-  res = await app.inject({ method: 'GET', url: '/api/system/disks', headers: auth });
+  res = await app.inject({ method: 'GET', url: '/api/storage', headers: auth });
   assert.equal(res.statusCode, 200);
   assert.ok(res.json().disks.length > 0);
 

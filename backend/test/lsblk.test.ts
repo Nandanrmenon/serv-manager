@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseLsblk, type LsblkDevice } from '../src/system/linux.ts';
+import { parseLsblk, type LsblkDevice } from '../src/storage/disks.ts';
 
 function dev(partial: Partial<LsblkDevice> & Pick<LsblkDevice, 'name' | 'type'>): LsblkDevice {
   return {
@@ -40,10 +40,10 @@ test('finds the system disk through LVM (default Ubuntu Server layout)', () => {
 
   assert.equal(disks.length, 2);
   const [system, data] = disks;
-  assert.equal(system!.isSystem, true);
+  assert.equal(system!.role, 'system');
   assert.equal(system!.kind, 'virtual');
   assert.equal(system!.partitions[1]!.mountPoint, '/', 'LVM partition reports its volume mount');
-  assert.equal(data!.isSystem, false);
+  assert.equal(data!.role, 'empty');
   assert.equal(data!.kind, 'hdd');
   assert.deepEqual(data!.partitions, []);
 });

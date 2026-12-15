@@ -1,8 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
-import type { HelperClient } from '../helper/client.ts';
 import { PRODUCT_VERSION } from '../version.ts';
-import type { Disk, DiskKind, Partition, SystemInfo, SystemProvider, SystemStats, VolumeUsage } from './types.ts';
+import type { SystemInfo, SystemProvider, SystemStats, VolumeUsage } from './types.ts';
 
 interface CpuSample {
   idle: number;
@@ -18,7 +17,7 @@ interface NetSample {
 /** Interfaces that are not real network links (containers, bridges, loopback). */
 const VIRTUAL_NIC = /^(lo|docker\d*|veth|br-|virbr|vnet|tailscale|zt|wg)/;
 
-/** Filesystems shown on the dashboard. The storage module will add to this later. */
+/** Filesystems shown on the dashboard. */
 const WATCHED_VOLUMES: { label: string; mountPoint: string }[] = [
   { label: 'System', mountPoint: '/' },
   { label: 'Storage', mountPoint: '/srv/storage' },
@@ -26,13 +25,8 @@ const WATCHED_VOLUMES: { label: string; mountPoint: string }[] = [
 
 export class LinuxSystem implements SystemProvider {
   readonly mode = 'real' as const;
-  private readonly helper: HelperClient;
   private lastCpu: CpuSample | null = null;
   private lastNet: NetSample | null = null;
-
-  constructor(helper: HelperClient) {
-    this.helper = helper;
-  }
 
   async info(): Promise<SystemInfo> {
     const cpus = os.cpus();
@@ -65,11 +59,6 @@ export class LinuxSystem implements SystemProvider {
       network,
       volumes,
     };
-  }
-
-  async disks(): Promise<Disk[]> {
-    const tree = await this.helper.call<LsblkOutput>('disks.list');
-    return parseLsblk(tree);
   }
 
   /** CPU usage since the previous call, from /proc/stat. */
@@ -152,72 +141,4 @@ async function isMountPoint(dir: string): Promise<boolean> {
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
-}
-
-// ---- lsblk parsing -------------------------------------------------------
-
-/** Shape of `lsblk --json --bytes --output ...` as requested by the helper. */
-export interface LsblkDevice {
-  name: string;
-  path: string;
-  type: string;
-  size: number;
-  model: string | null;
-  serial: string | null;
-  rota: boolean;
-  tran: string | null;
-  fstype: string | null;
-  label: string | null;
-  mountpoints: (string | null)[];
-  children?: LsblkDevice[];
-}
-
-export interface LsblkOutput {
-  blockdevices: LsblkDevice[];
-}
-
-const SYSTEM_MOUNTS = new Set(['/', '/boot', '/boot/efi']);
-
-function hasSystemMount(dev: LsblkDevice): boolean {
-  if (dev.mountpoints.some((m) => m !== null && SYSTEM_MOUNTS.has(m))) return true;
-  return (dev.children ?? []).some(hasSystemMount);
-}
-
-function diskKind(dev: LsblkDevice): DiskKind {
-  const model = (dev.model ?? '').toLowerCase();
-  if (/qemu|vbox|virtual|vmware|msft/.test(model)) return 'virtual';
-  if (dev.tran === 'nvme' || dev.name.startsWith('nvme')) return 'nvme';
-  if (dev.tran === 'usb') return 'usb';
-  return dev.rota ? 'hdd' : 'ssd';
-}
-
-function firstMount(dev: LsblkDevice): string | null {
-  return dev.mountpoints.find((m): m is string => m !== null) ?? null;
-}
-
-export function parseLsblk(output: LsblkOutput): Disk[] {
-  return output.blockdevices
-    .filter((dev) => dev.type === 'disk' && !/^(zram|loop|sr)/.test(dev.name))
-    .map((dev) => ({
-      name: dev.name,
-      path: dev.path,
-      model: dev.model?.trim() || 'Unknown disk',
-      serial: dev.serial?.trim() ?? '',
-      size: dev.size,
-      kind: diskKind(dev),
-      isSystem: hasSystemMount(dev),
-      partitions: (dev.children ?? [])
-        .filter((child) => child.type === 'part')
-        .map(
-          (part): Partition => ({
-            name: part.name,
-            path: part.path,
-            size: part.size,
-            fsType: part.fstype,
-            label: part.label,
-            // An LVM/crypt partition is mounted through its child volume.
-            mountPoint: firstMount(part) ?? (part.children?.map(firstMount).find((m) => m !== null) ?? null),
-          }),
-        ),
-    }));
 }

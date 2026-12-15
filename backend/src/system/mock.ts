@@ -1,8 +1,9 @@
-import type { Disk, SystemInfo, SystemProvider, SystemStats } from './types.ts';
+import type { MockHelper } from '../helper/mock.ts';
+import type { PoolStatus } from '../storage/types.ts';
+import type { SystemInfo, SystemProvider, SystemStats, VolumeUsage } from './types.ts';
 import { PRODUCT_VERSION } from '../version.ts';
 
 const GiB = 1024 ** 3;
-const TB = 1000 ** 4;
 
 /** Moves a value randomly but smoothly, so mock charts look alive. */
 function wander(value: number, step: number, min: number, max: number): number {
@@ -11,7 +12,7 @@ function wander(value: number, step: number, min: number, max: number): number {
 
 /**
  * Fake machine for building the UI on Windows/macOS. It looks like a small
- * home server: one SSD for the system and two hard drives for storage.
+ * home server; drives and storage come from the MockHelper.
  */
 export class MockSystem implements SystemProvider {
   readonly mode = 'mock' as const;
@@ -20,10 +21,15 @@ export class MockSystem implements SystemProvider {
   private memUsed = 3.1 * GiB;
   private rx = 400_000;
   private tx = 80_000;
+  private readonly helper: MockHelper;
+
+  constructor(helper: MockHelper) {
+    this.helper = helper;
+  }
 
   async info(): Promise<SystemInfo> {
     return {
-      hostname: 'hornbill',
+      hostname: this.helper.hostname,
       os: 'HornbillOS (Ubuntu 24.04 LTS) [mock]',
       kernel: '6.8.0-49-generic',
       cpuModel: 'Intel(R) N100',
@@ -51,50 +57,16 @@ export class MockSystem implements SystemProvider {
       ],
       memory: { total, used: Math.round(this.memUsed), available: Math.round(total - this.memUsed) },
       network: { rxPerSecond: Math.round(this.rx), txPerSecond: Math.round(this.tx) },
-      volumes: [
-        { label: 'System', mountPoint: '/', total: 240 * GiB, used: Math.round(18.4 * GiB) },
-        { label: 'Storage', mountPoint: '/srv/storage', total: 4 * TB, used: 1.37 * TB },
-      ],
+      volumes: await this.volumes(),
     };
   }
 
-  async disks(): Promise<Disk[]> {
-    return [
-      {
-        name: 'nvme0n1',
-        path: '/dev/nvme0n1',
-        model: 'Samsung SSD 980 250GB',
-        serial: 'S64DNX0R123456',
-        size: 250_059_350_016,
-        kind: 'nvme',
-        isSystem: true,
-        partitions: [
-          { name: 'nvme0n1p1', path: '/dev/nvme0n1p1', size: 1_127_219_200, fsType: 'vfat', label: null, mountPoint: '/boot/efi' },
-          { name: 'nvme0n1p2', path: '/dev/nvme0n1p2', size: 248_929_976_320, fsType: 'ext4', label: null, mountPoint: '/' },
-        ],
-      },
-      {
-        name: 'sda',
-        path: '/dev/sda',
-        model: 'WDC WD40EFZX-68AWUN0',
-        serial: 'WD-WX12A3456789',
-        size: 4_000_787_030_016,
-        kind: 'hdd',
-        isSystem: false,
-        partitions: [
-          { name: 'sda1', path: '/dev/sda1', size: 4_000_785_964_544, fsType: 'btrfs', label: 'hornbill-storage', mountPoint: '/srv/storage' },
-        ],
-      },
-      {
-        name: 'sdb',
-        path: '/dev/sdb',
-        model: 'ST4000VN006-3CW104',
-        serial: 'ZW6123ABC',
-        size: 4_000_787_030_016,
-        kind: 'hdd',
-        isSystem: false,
-        partitions: [],
-      },
-    ];
+  private async volumes(): Promise<VolumeUsage[]> {
+    const volumes: VolumeUsage[] = [{ label: 'System', mountPoint: '/', total: 240 * GiB, used: Math.round(18.4 * GiB) }];
+    const pool = await this.helper.call<PoolStatus>('storage.status');
+    if (pool.state === 'ready') {
+      volumes.push({ label: 'Storage', mountPoint: pool.mountPoint, total: pool.total, used: pool.used });
+    }
+    return volumes;
   }
 }
