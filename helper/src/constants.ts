@@ -13,6 +13,18 @@ export const USERS_GROUP = 'hornbill-users';
 /** Marker in the comment field of Linux accounts HornbillOS created (and may delete). */
 export const MANAGED_MARKER = '[hornbillos]';
 
+/**
+ * Unix account used for network guests (folders "anyone on my network can view").
+ * It has no password and no shell; it can only read folders whose view group it is in.
+ */
+export const GUEST_USER = 'hornbill-guest';
+
+/** Samba's configuration, which HornbillOS owns once sharing is set up. */
+export const SAMBA_CONF = '/etc/samba/smb.conf';
+
+/** Present once HornbillOS manages Samba; the installer then leaves it running. */
+export const SHARING_MARKER = '/etc/hornbillos/sharing-managed';
+
 /** Mount options for the pool. nofail: a missing drive must never stop the server booting. */
 export const MOUNT_OPTIONS = 'defaults,noatime,compress=zstd:1,nofail,x-systemd.device-timeout=10s';
 
@@ -47,6 +59,10 @@ export const BIN = {
   du: '/usr/bin/du',
   stat: '/usr/bin/stat',
   find: '/usr/bin/find',
+  smbd: '/usr/sbin/smbd',
+  testparm: '/usr/bin/testparm',
+  smbstatus: '/usr/bin/smbstatus',
+  ufw: '/usr/sbin/ufw',
   hostnamectl: '/usr/bin/hostnamectl',
   timedatectl: '/usr/bin/timedatectl',
 } as const;

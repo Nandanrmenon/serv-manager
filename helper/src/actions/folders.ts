@@ -1,10 +1,10 @@
 import path from 'node:path';
-import { BIN, folderGroup, PERSONAL_ROOT, STORAGE_ROOT } from '../constants.ts';
+import { BIN, folderGroup, GUEST_USER, PERSONAL_ROOT, STORAGE_ROOT } from '../constants.ts';
 import { requirePool } from '../disks.ts';
 import { ActionError, type Sys } from '../sys.ts';
-import { FOLDER_NAME, int, obj, onlyKeys, type Params, RESERVED_FOLDER_NAMES, str, strList, USERNAME } from '../validate.ts';
+import { bool, FOLDER_NAME, int, obj, onlyKeys, type Params, RESERVED_FOLDER_NAMES, str, strList, USERNAME } from '../validate.ts';
 import { action } from './types.ts';
-import { requireHornbillUser } from './users.ts';
+import { getUser, requireHornbillUser } from './users.ts';
 
 /** Where a folder lives: a shared folder by name, or a user's personal folder. */
 export type FolderLocation = { kind: 'shared'; name: string } | { kind: 'personal'; username: string };
@@ -106,16 +106,21 @@ export const foldersCreate = action({
 export const foldersSetMembers = action({
   mutating: true,
   validate(params) {
-    onlyKeys(params, ['id', 'edit', 'view']);
+    onlyKeys(params, ['id', 'edit', 'view', 'guest']);
     const edit = strList(params, 'edit', USERNAME, 'username', 500);
     const view = strList(params, 'view', USERNAME, 'username', 500);
     if (edit.some((u) => view.includes(u))) {
       throw new ActionError('invalid_params', 'A user cannot be in both edit and view');
     }
-    return { id: FOLDER_ID(params), edit, view };
+    return { id: FOLDER_ID(params), edit, view, guest: bool(params, 'guest', false) };
   },
-  async run({ id, edit, view }, sys) {
-    for (const username of [...edit, ...view]) await requireHornbillUser(sys, username);
+  async run({ id, edit, view: people, guest }, sys) {
+    for (const username of [...edit, ...people]) await requireHornbillUser(sys, username);
+    // Network guests read the folder through the guest account's membership of the view group.
+    if (guest && !(await getUser(sys, GUEST_USER))) {
+      throw new ActionError('not_installed', `The ${GUEST_USER} account is missing; reinstall HornbillOS`);
+    }
+    const view = guest ? [...people, GUEST_USER] : people;
     for (const [level, members] of [['edit', edit], ['view', view]] as const) {
       const group = folderGroup(id, level);
       const exists = await sys.run(BIN.getent, ['group', group], { allowFail: true });

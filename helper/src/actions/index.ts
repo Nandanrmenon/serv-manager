@@ -1,5 +1,6 @@
 import { disksList } from './disks.ts';
 import { foldersCreate, foldersDelete, foldersMove, foldersSetMembers, foldersSize } from './folders.ts';
+import { sharingApply, sharingStatus } from './sharing.ts';
 import { storageAddDisk, storageCreate, storageStatus } from './storage.ts';
 import { systemSetHostname, systemSetTimezone, systemSettings, systemTimezones } from './system.ts';
 import type { Action } from './types.ts';
@@ -28,6 +29,9 @@ export const actions: ReadonlyMap<string, Action<any>> = new Map<string, Action<
   ['folders.move', foldersMove],
   ['folders.delete', foldersDelete],
   ['folders.size', foldersSize],
+
+  ['sharing.apply', sharingApply],
+  ['sharing.status', sharingStatus],
 
   ['system.settings', systemSettings],
   ['system.timezones', systemTimezones],

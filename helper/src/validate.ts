@@ -58,11 +58,20 @@ export const USERNAME = /^[a-z_][a-z0-9_-]{0,31}$/;
 export const DISK_PATH = /^\/dev\/(sd[a-z]{1,2}|vd[a-z]{1,2}|xvd[a-z]{1,2}|nvme\d{1,2}n\d{1,2}|mmcblk\d{1,2})$/;
 
 /**
- * Folder names as users see them (and as Windows will see the share).
+ * Folder names as users see them (and as Windows sees the share).
  * Letters, digits, spaces and a few punctuation marks; no leading or trailing
- * space or dot, no slashes, nothing hidden.
+ * space or dot, no slashes, nothing hidden. Nothing Windows forbids in share
+ * names (, + = ; etc.) and nothing Samba would interpret (% [ ]).
  */
-export const FOLDER_NAME = /^[\p{L}\p{N}](?:[\p{L}\p{N} _\-.()'&,+]{0,62}[\p{L}\p{N}_\-)'&+])?$/u;
+export const FOLDER_NAME = /^[\p{L}\p{N}](?:[\p{L}\p{N} _\-.()'&]{0,62}[\p{L}\p{N}_\-)'&])?$/u;
 
-/** Names the storage root already uses. */
-export const RESERVED_FOLDER_NAMES = new Set(['personal', 'lost+found']);
+/** Names the storage root or Samba already use. */
+export const RESERVED_FOLDER_NAMES = new Set([
+  'personal',
+  'lost+found',
+  'my files',
+  'recently deleted',
+  'global',
+  'homes',
+  'printers',
+]);
