@@ -1,0 +1,12 @@
+[Unit]
+Description=HornbillOS storage check (btrfs scrub)
+Documentation=man:btrfs-scrub(8)
+ConditionPathIsMountPoint=/srv/storage
+
+[Service]
+Type=oneshot
+# Reads every file and repairs damaged copies from the mirror. Low priority so
+# the server stays responsive.
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/bin/btrfs scrub start -B /srv/storage

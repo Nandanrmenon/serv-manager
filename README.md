@@ -67,8 +67,8 @@ the system and two empty ones for storage. Then from this repo:
 scripts/deploy-vm.sh you@<vm-ip>
 ```
 
-This builds everything, copies it over SSH, installs Node.js if needed, sets up
-both services, and prints the address to open. Logs:
+This builds everything, copies it over SSH, installs Node.js, btrfs-progs, acl and
+Samba if needed, sets up the services, and prints the address to open. Logs:
 `journalctl -u hornbillos -u hornbillos-helper -f`.
 
 Settings live in `/etc/hornbillos/hornbillos.env`. State is in `/var/lib/hornbillos`.
@@ -76,7 +76,8 @@ Settings live in `/etc/hornbillos/hornbillos.env`. State is in `/var/lib/hornbil
 ## Roadmap
 
 1. **Skeleton:** API, root helper, sign-in, live dashboard, drive list. *(done)*
-2. Setup wizard, users, storage (one-click "use this drive") and folders.
+2. **Setup wizard, users, storage and folders:** btrfs pool (two or more drives mirrored, or
+   combined for space), default and personal folders, members and administrators. *(done)*
 3. Network shares (SMB for Windows/Mac, NFS).
 4. App Store: Docker Compose apps and curated apt packages.
 5. Installer ISO: unattended Ubuntu install that boots into the setup wizard.

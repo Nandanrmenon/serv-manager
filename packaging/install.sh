@@ -41,6 +41,28 @@ if ! node_ok; then
 fi
 log "Node.js $(node -v)"
 
+# ---- System packages -------------------------------------------------------
+# btrfs-progs: storage pool. acl: folder permissions. samba: network shares.
+PACKAGES=(btrfs-progs acl samba)
+missing=()
+for pkg in "${PACKAGES[@]}"; do
+  dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' || missing+=("$pkg")
+done
+if ((${#missing[@]})); then
+  log "Installing ${missing[*]}"
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}"
+fi
+
+# Network sharing is switched on by HornbillOS once it is set up (milestone 3).
+# Until then Samba stays off; installing it only provides smbpasswd.
+if [[ ! -f /etc/hornbillos/sharing-managed ]]; then
+  systemctl disable --now --quiet smbd.service nmbd.service 2>/dev/null || true
+fi
+
+# Every account HornbillOS manages belongs to this group.
+groupadd --force hornbill-users
+
 # ---- Service account -------------------------------------------------------
 if ! id hornbillos >/dev/null 2>&1; then
   log "Creating the hornbillos service account"
@@ -80,9 +102,10 @@ fi
 
 # ---- Services --------------------------------------------------------------
 log "Installing services"
-install -m 0644 "$HERE/systemd/hornbillos.service" "$HERE/systemd/hornbillos-helper.service" /etc/systemd/system/
+install -m 0644 "$HERE"/systemd/*.service "$HERE"/systemd/*.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --quiet hornbillos-helper.service hornbillos.service
+systemctl enable --now --quiet hornbillos-scrub.timer
 systemctl restart hornbillos-helper.service
 systemctl restart hornbillos.service
 
