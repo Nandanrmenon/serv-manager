@@ -251,6 +251,9 @@ class Folder {
     required this.access,
     this.ownerName,
     this.myAccess,
+    this.network = true,
+    this.guest = false,
+    this.timeMachine = false,
   });
 
   final int id;
@@ -262,6 +265,18 @@ class Folder {
   final List<AccessEntry> access;
   final String? ownerName;
   final AccessLevel? myAccess;
+
+  /// Shared on the network (personal folders always are, as "My files").
+  final bool network;
+
+  /// Anyone on the network can open it read-only, without signing in.
+  final bool guest;
+
+  /// Macs can back up to it with Time Machine.
+  final bool timeMachine;
+
+  /// The share name other devices see.
+  String get shareName => isPersonal ? 'My files' : name;
 
   bool get isPersonal => kind == FolderKind.personal;
 
@@ -276,6 +291,9 @@ class Folder {
     access: (json['access'] as List).map((a) => AccessEntry.fromJson(a as Map<String, dynamic>)).toList(),
     ownerName: (json['owner'] as Map<String, dynamic>?)?['displayName'] as String?,
     myAccess: json['myAccess'] == null ? null : AccessLevel.values.byName(json['myAccess'] as String),
+    network: json['network'] as bool? ?? true,
+    guest: json['guest'] as bool? ?? false,
+    timeMachine: json['timeMachine'] as bool? ?? false,
   );
 }
 
@@ -343,5 +361,62 @@ class ActivityEntry {
     at: _date(json['at'])!,
     message: json['message'] as String,
     username: json['username'] as String?,
+  );
+}
+
+// ---- network sharing --------------------------------------------------------
+
+/// How other devices reach the server.
+class ConnectInfo {
+  const ConnectInfo({required this.enabled, required this.hostname, required this.addresses});
+
+  final bool enabled;
+  final String hostname;
+  final List<String> addresses;
+
+  factory ConnectInfo.fromJson(Map<String, dynamic> json) => ConnectInfo(
+    enabled: json['enabled'] as bool,
+    hostname: json['hostname'] as String,
+    addresses: (json['addresses'] as List).cast<String>(),
+  );
+}
+
+class Connection {
+  const Connection({required this.username, required this.machine, required this.shares});
+
+  final String username;
+  final String machine;
+  final List<String> shares;
+
+  factory Connection.fromJson(Map<String, dynamic> json) => Connection(
+    username: json['username'] as String,
+    machine: json['machine'] as String,
+    shares: (json['shares'] as List).cast<String>(),
+  );
+}
+
+class SharingStatus {
+  const SharingStatus({
+    required this.connect,
+    required this.installed,
+    required this.running,
+    required this.connections,
+    this.problem,
+  });
+
+  final ConnectInfo connect;
+  final bool installed;
+  final bool running;
+  final List<Connection> connections;
+  final String? problem;
+
+  bool get enabled => connect.enabled;
+
+  factory SharingStatus.fromJson(Map<String, dynamic> json) => SharingStatus(
+    connect: ConnectInfo.fromJson(json),
+    installed: json['installed'] as bool,
+    running: json['running'] as bool,
+    connections: (json['connections'] as List).map((c) => Connection.fromJson(c as Map<String, dynamic>)).toList(),
+    problem: json['problem'] as String?,
   );
 }

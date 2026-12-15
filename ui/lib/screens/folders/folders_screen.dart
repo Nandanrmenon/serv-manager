@@ -7,7 +7,10 @@ import '../../api/models.dart';
 import '../../api/storage_models.dart';
 import '../../util/format.dart';
 import '../../widgets/access_editor.dart';
+import '../../widgets/connect_help.dart';
 import '../../widgets/feedback.dart';
+import '../../widgets/section_card.dart';
+import '../../widgets/switch_row.dart';
 
 /// Folders: the places files are kept, and who can open each one.
 /// Administrators manage them; members see the folders they can open.
@@ -27,6 +30,9 @@ class FoldersScreen extends StatefulWidget {
 class _FoldersScreenState extends State<FoldersScreen> {
   FolderList? _list;
   List<UserSummary> _users = const [];
+
+  /// How to reach the server from other devices (null if it could not be loaded).
+  ConnectInfo? _connect;
   Object? _error;
 
   bool get _admin => widget.user.isAdmin;
@@ -41,10 +47,12 @@ class _FoldersScreenState extends State<FoldersScreen> {
     try {
       final list = await widget.api.folders();
       final users = _admin ? await widget.api.users() : const <UserSummary>[];
+      final connect = await widget.api.connectInfo().then<ConnectInfo?>((c) => c, onError: (_) => null);
       if (mounted) {
         setState(() {
           _list = list;
           _users = users;
+          _connect = connect;
           _error = null;
         });
       }
@@ -66,7 +74,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
 
   Future<void> _open(Folder folder) async {
     if (!_admin || folder.isPersonal) {
-      await showHDialog<void>(context, builder: (_) => _FolderInfoDialog(folder: folder));
+      await showHDialog<void>(context, builder: (_) => _FolderInfoDialog(folder: folder, connect: _connect));
       return;
     }
     final changed = await showHDialog<bool>(
@@ -140,6 +148,12 @@ class _FoldersScreenState extends State<FoldersScreen> {
             'No shared folders have been opened to you yet.',
             style: text.bodyMedium?.copyWith(color: colors.mutedForeground),
           ),
+        if (!_admin && _connect != null && _connect!.enabled)
+          SectionCard(
+            title: 'Open your folders from your computer or phone',
+            icon: Symbols.devices_rounded,
+            child: ConnectHelp(info: _connect!),
+          ),
       ],
     );
   }
@@ -187,7 +201,12 @@ class _FolderGrid extends StatelessWidget {
                 child: _FolderCard(
                   folder: folder,
                   subtitle: me.isAdmin
-                      ? accessSummary(folder, users, me)
+                      ? [
+                          accessSummary(folder, users, me),
+                          if (!folder.network) 'Not on the network',
+                          if (folder.guest) 'Guests can view',
+                          if (folder.timeMachine) 'Mac backups',
+                        ].join(' · ')
                       : folder.isPersonal
                       ? 'Only you'
                       : accessLabel(folder.myAccess),
@@ -258,9 +277,10 @@ class _FolderCard extends StatelessWidget {
 
 /// Read-only details: for members, and for an administrator's own "My files".
 class _FolderInfoDialog extends StatelessWidget {
-  const _FolderInfoDialog({required this.folder});
+  const _FolderInfoDialog({required this.folder, required this.connect});
 
   final Folder folder;
+  final ConnectInfo? connect;
 
   @override
   Widget build(BuildContext context) {
@@ -269,17 +289,24 @@ class _FolderInfoDialog extends StatelessWidget {
         : folder.myAccess == AccessLevel.edit
         ? 'You can open, add, change and delete files in this folder.'
         : 'You can open and copy files in this folder, but not change them.';
+    final connect = this.connect;
     return HDialog(
       title: Text(folder.title),
-      maxWidth: 440,
+      maxWidth: 520,
       content: [
         Text(message),
-        const SizedBox(height: 12),
-        const HStatusCard(
-          status: HStatus.info,
-          fullWidth: true,
-          child: Text('Opening folders from your computer or phone arrives with network sharing, in the next update.'),
-        ),
+        const SizedBox(height: 16),
+        if (connect == null || !connect.enabled || !folder.network)
+          const HStatusCard(
+            status: HStatus.info,
+            fullWidth: true,
+            child: Text('This folder cannot be opened from other devices right now: network sharing is turned off.'),
+          )
+        else ...[
+          Text('Open it from your computer or phone', style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 12),
+          ConnectHelp(info: connect, share: folder.shareName),
+        ],
       ],
       actions: [HButton(label: const Text('Close'), onPressed: () => Navigator.pop(context))],
     );
@@ -305,6 +332,9 @@ class _FolderDialogState extends State<_FolderDialog> {
       // New folders: everyone can edit, like a shared family drive.
       ? {for (final u in widget.users) u.id: AccessLevel.edit}
       : {for (final a in widget.folder!.access) a.userId: a.level};
+  late bool _network = widget.folder?.network ?? true;
+  late bool _guest = widget.folder?.guest ?? false;
+  late bool _timeMachine = widget.folder?.timeMachine ?? false;
   bool _busy = false;
   String? _nameError;
 
@@ -330,10 +360,14 @@ class _FolderDialogState extends State<_FolderDialog> {
     });
     try {
       if (_editing) {
+        final f = widget.folder!;
         await widget.api.updateFolder(
-          widget.folder!.id,
-          name: name == widget.folder!.name ? null : name,
+          f.id,
+          name: name == f.name ? null : name,
           access: _entries,
+          network: _network == f.network ? null : _network,
+          guest: _guest == f.guest ? null : _guest,
+          timeMachine: _timeMachine == f.timeMachine ? null : _timeMachine,
         );
         if (mounted) {
           showSuccess(context, 'Saved "$name"');
@@ -438,6 +472,31 @@ class _FolderDialogState extends State<_FolderDialog> {
           onChanged: (next) => setState(() => _access = next),
         ),
         if (_editing) ...[
+          const SizedBox(height: 24),
+          Text('On the network', style: text.titleSmall),
+          const SizedBox(height: 12),
+          SwitchRow(
+            title: 'Shared on the network',
+            description: 'People above can open it from their computers and phones.',
+            value: _network,
+            onChanged: (v) => setState(() => _network = v),
+          ),
+          const SizedBox(height: 12),
+          SwitchRow(
+            title: 'Anyone on my network can view',
+            description: _guest
+                ? 'Anyone connected to your network can open and copy these files without a password.'
+                : 'Handy for smart TVs and media players that cannot sign in. Files can be viewed, not changed.',
+            value: _guest && _network,
+            onChanged: _network ? (v) => setState(() => _guest = v) : null,
+          ),
+          const SizedBox(height: 12),
+          SwitchRow(
+            title: 'Mac backups (Time Machine)',
+            description: 'Macs of people who can edit this folder can back up to it automatically.',
+            value: _timeMachine && _network,
+            onChanged: _network ? (v) => setState(() => _timeMachine = v) : null,
+          ),
           const SizedBox(height: 24),
           Align(
             alignment: Alignment.centerLeft,

@@ -7,6 +7,7 @@ import '../../api/models.dart';
 import '../../api/storage_models.dart';
 import '../../widgets/access_editor.dart';
 import '../../widgets/feedback.dart';
+import '../../widgets/switch_row.dart';
 
 final _usernamePattern = RegExp(r'^[a-z_][a-z0-9_-]{0,31}$');
 
@@ -149,42 +150,6 @@ class _UsersScreenState extends State<UsersScreen> {
   }
 }
 
-class _RoleSwitch extends StatelessWidget {
-  const _RoleSwitch({required this.title, required this.description, required this.value, this.onChanged});
-
-  final String title;
-  final String description;
-  final bool value;
-  final ValueChanged<bool>? onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.hColors;
-    final text = Theme.of(context).textTheme;
-    return Row(
-      spacing: 16,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: text.bodyMedium),
-              Text(description, style: text.bodySmall?.copyWith(color: colors.mutedForeground)),
-            ],
-          ),
-        ),
-        Opacity(
-          opacity: onChanged == null ? 0.5 : 1,
-          child: IgnorePointer(
-            ignoring: onChanged == null,
-            child: HSwitch(value: value, onChanged: onChanged ?? (_) {}),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 class _AddUserDialog extends StatefulWidget {
   const _AddUserDialog({required this.api, required this.folders, required this.takenUsernames});
 
@@ -306,7 +271,7 @@ class _AddUserDialogState extends State<_AddUserDialog> {
           onFieldSubmitted: (_) => _submit(),
         ),
         const SizedBox(height: 20),
-        _RoleSwitch(
+        SwitchRow(
           title: 'Administrator',
           description: 'Can add people, change folders and storage, and install apps.',
           value: _admin,
@@ -449,7 +414,7 @@ class _EditUserDialogState extends State<_EditUserDialog> {
           description: 'Usernames cannot be changed.',
         ),
         const SizedBox(height: 20),
-        _RoleSwitch(
+        SwitchRow(
           title: 'Administrator',
           description: widget.isMe
               ? 'You cannot remove your own administrator role.'
@@ -458,7 +423,7 @@ class _EditUserDialogState extends State<_EditUserDialog> {
           onChanged: widget.isMe ? null : (v) => setState(() => _admin = v),
         ),
         const SizedBox(height: 16),
-        _RoleSwitch(
+        SwitchRow(
           title: 'Turned off',
           description: widget.isMe
               ? 'You cannot turn off your own account.'

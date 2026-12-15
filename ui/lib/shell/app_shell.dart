@@ -9,6 +9,7 @@ import '../screens/coming_soon_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/folders/folders_screen.dart';
 import '../screens/settings/settings_screen.dart';
+import '../screens/sharing/sharing_screen.dart';
 import '../screens/storage/storage_screen.dart';
 import '../screens/users/users_screen.dart';
 import '../state/app_state.dart';
@@ -65,11 +66,10 @@ class _AppShellState extends State<AppShell> {
       Section.dashboard => DashboardScreen(api: api, stats: _stats!, onOpenStorage: () => _select(Section.storage)),
       Section.storage => StorageScreen(api: api),
       Section.folders => FoldersScreen(api: api, user: user, onOpenStorage: () => _select(Section.storage)),
-      Section.shares => const ComingSoonScreen(
-        icon: Symbols.folder_shared_rounded,
-        title: 'Sharing',
-        message: 'Open your folders from Windows, Mac and phones on your network.',
-        milestone: 3,
+      Section.shares => SharingScreen(
+        api: api,
+        onOpenFolders: () => _select(Section.folders),
+        onOpenStorage: () => _select(Section.storage),
       ),
       Section.apps => const ComingSoonScreen(
         icon: Symbols.apps_rounded,

@@ -181,16 +181,37 @@ class ApiClient {
         as Map<String, dynamic>,
   );
 
-  Future<Folder> updateFolder(int id, {String? name, List<AccessEntry>? access}) async => Folder.fromJson(
+  Future<Folder> updateFolder(
+    int id, {
+    String? name,
+    List<AccessEntry>? access,
+    bool? network,
+    bool? guest,
+    bool? timeMachine,
+  }) async => Folder.fromJson(
     (await _patch('api/folders/$id', {
       'name': ?name,
       if (access != null) 'access': [for (final a in access) a.toJson()],
+      'network': ?network,
+      'guest': ?guest,
+      'timeMachine': ?timeMachine,
     }))['folder'] as Map<String, dynamic>,
   );
 
   Future<int> folderSize(int id) async => ((await _get('api/folders/$id/size'))['bytes'] as num).toInt();
 
   Future<void> deleteFolder(int id, String confirmName) => _delete('api/folders/$id', {'confirmName': confirmName});
+
+  // ---- sharing ------------------------------------------------------------
+
+  Future<SharingStatus> sharing() async =>
+      SharingStatus.fromJson((await _get('api/sharing'))['sharing'] as Map<String, dynamic>);
+
+  Future<SharingStatus> setSharing({required bool enabled}) async =>
+      SharingStatus.fromJson((await _put('api/sharing', {'enabled': enabled}))['sharing'] as Map<String, dynamic>);
+
+  Future<ConnectInfo> connectInfo() async =>
+      ConnectInfo.fromJson((await _get('api/sharing/connect'))['connect'] as Map<String, dynamic>);
 
   // ---- users --------------------------------------------------------------
 
