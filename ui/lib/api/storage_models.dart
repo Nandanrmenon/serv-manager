@@ -1,0 +1,347 @@
+// Storage, folders, users, settings and jobs (see backend/src/services).
+
+DateTime? _date(Object? value) => value == null ? null : DateTime.parse(value as String);
+int _int(Object? value) => (value as num).toInt();
+
+// ---- drives & pool ----------------------------------------------------------
+
+enum DiskKind { hdd, ssd, nvme, usb, virtual, unknown }
+
+/// What a drive is to the user.
+enum DiskRole {
+  /// HornbillOS runs from it. Never offered for storage.
+  system,
+
+  /// Already part of the storage pool.
+  storage,
+
+  /// Blank: can be added without asking.
+  empty,
+
+  /// Has partitions or a filesystem: adding it erases them.
+  hasData,
+}
+
+class Partition {
+  const Partition({required this.name, required this.size, this.fsType, this.label, this.mountPoint});
+
+  final String name;
+  final int size;
+  final String? fsType;
+  final String? label;
+  final String? mountPoint;
+
+  factory Partition.fromJson(Map<String, dynamic> json) => Partition(
+    name: json['name'] as String,
+    size: _int(json['size']),
+    fsType: json['fsType'] as String?,
+    label: json['label'] as String?,
+    mountPoint: json['mountPoint'] as String?,
+  );
+}
+
+class Disk {
+  const Disk({
+    required this.name,
+    required this.path,
+    required this.model,
+    required this.serial,
+    required this.size,
+    required this.kind,
+    required this.role,
+    required this.inUse,
+    required this.partitions,
+  });
+
+  final String name;
+  final String path;
+  final String model;
+  final String serial;
+  final int size;
+  final DiskKind kind;
+  final DiskRole role;
+
+  /// Mounted for something else (e.g. a USB stick in use). Cannot be added.
+  final bool inUse;
+  final List<Partition> partitions;
+
+  /// Can be added to storage (possibly after confirming an erase).
+  bool get canUse => (role == DiskRole.empty || role == DiskRole.hasData) && !inUse;
+
+  factory Disk.fromJson(Map<String, dynamic> json) => Disk(
+    name: json['name'] as String,
+    path: json['path'] as String,
+    model: json['model'] as String,
+    serial: json['serial'] as String,
+    size: _int(json['size']),
+    kind: DiskKind.values.firstWhere((k) => k.name == json['kind'], orElse: () => DiskKind.unknown),
+    role: DiskRole.values.firstWhere((r) => r.name == json['role'], orElse: () => DiskRole.hasData),
+    inUse: json['inUse'] as bool,
+    partitions: (json['partitions'] as List).map((p) => Partition.fromJson(p as Map<String, dynamic>)).toList(),
+  );
+}
+
+enum PoolState { none, unavailable, ready }
+
+/// How files are kept on two or more drives.
+enum StorageLayout {
+  /// Every file on two drives: half the space, survives a drive failure.
+  mirror,
+
+  /// Files spread over the drives: all the space, no copies.
+  all,
+}
+
+class PoolDevice {
+  const PoolDevice({required this.path, required this.size, required this.errors});
+
+  /// Null when the drive is missing.
+  final String? path;
+  final int size;
+  final int errors;
+
+  factory PoolDevice.fromJson(Map<String, dynamic> json) =>
+      PoolDevice(path: json['path'] as String?, size: _int(json['size']), errors: _int(json['errors']));
+}
+
+class Pool {
+  const Pool({
+    required this.state,
+    this.total = 0,
+    this.used = 0,
+    this.free = 0,
+    this.dataProfile = '',
+    this.missingDevices = false,
+    this.devices = const [],
+    this.balancing = false,
+    this.balancePercent,
+    this.scrubErrors = false,
+    this.lastScrub,
+  });
+
+  final PoolState state;
+  final int total;
+  final int used;
+  final int free;
+
+  /// "single", "dup", "raid1", or "mixed" while converting.
+  final String dataProfile;
+  final bool missingDevices;
+  final List<PoolDevice> devices;
+  final bool balancing;
+  final int? balancePercent;
+  final bool scrubErrors;
+  final String? lastScrub;
+
+  bool get mirrored => dataProfile == 'raid1';
+
+  /// Changing how files are kept (e.g. making copies on a new drive).
+  bool get converting => dataProfile == 'mixed';
+
+  /// Several drives used for space, without copies.
+  bool get spread => devices.length >= 2 && !mirrored && !converting;
+  bool get ready => state == PoolState.ready;
+  double get fraction => total == 0 ? 0 : used / total;
+  int get deviceErrors => devices.fold(0, (sum, d) => sum + d.errors);
+
+  /// Something the user should know about, in plain words; null when healthy.
+  String? get problem {
+    if (state == PoolState.unavailable) {
+      return 'Your storage could not be opened. A drive may be disconnected.';
+    }
+    if (missingDevices) return 'A storage drive is missing. Your files are still safe on the other drive.';
+    if (deviceErrors > 0 || scrubErrors) {
+      return 'A storage drive reported errors. It may be failing; consider replacing it.';
+    }
+    return null;
+  }
+
+  factory Pool.fromJson(Map<String, dynamic> json) {
+    final state = PoolState.values.firstWhere((s) => s.name == json['state'], orElse: () => PoolState.none);
+    if (state != PoolState.ready) return Pool(state: state);
+    final balance = json['balance'] as Map<String, dynamic>;
+    final scrub = json['scrub'] as Map<String, dynamic>;
+    return Pool(
+      state: state,
+      total: _int(json['total']),
+      used: _int(json['used']),
+      free: _int(json['free']),
+      dataProfile: json['dataProfile'] as String,
+      missingDevices: json['missingDevices'] as bool,
+      devices: (json['devices'] as List).map((d) => PoolDevice.fromJson(d as Map<String, dynamic>)).toList(),
+      balancing: balance['running'] as bool,
+      balancePercent: (balance['percent'] as num?)?.toInt(),
+      scrubErrors: scrub['errorsFound'] as bool,
+      lastScrub: scrub['lastRun'] as String?,
+    );
+  }
+}
+
+class StorageOverview {
+  const StorageOverview({required this.pool, required this.disks, this.job});
+
+  final Pool pool;
+  final List<Disk> disks;
+  final Job? job;
+
+  factory StorageOverview.fromJson(Map<String, dynamic> json) => StorageOverview(
+    pool: Pool.fromJson(json['pool'] as Map<String, dynamic>),
+    disks: (json['disks'] as List).map((d) => Disk.fromJson(d as Map<String, dynamic>)).toList(),
+    job: json['job'] == null ? null : Job.fromJson(json['job'] as Map<String, dynamic>),
+  );
+}
+
+// ---- jobs -------------------------------------------------------------------
+
+enum JobStatus { running, succeeded, failed }
+
+class Job {
+  const Job({
+    required this.id,
+    required this.title,
+    required this.status,
+    this.progress,
+    this.message,
+    this.error,
+  });
+
+  final String id;
+  final String title;
+  final JobStatus status;
+  final int? progress;
+  final String? message;
+  final String? error;
+
+  bool get running => status == JobStatus.running;
+
+  factory Job.fromJson(Map<String, dynamic> json) => Job(
+    id: json['id'] as String,
+    title: json['title'] as String,
+    status: JobStatus.values.firstWhere((s) => s.name == json['status']),
+    progress: (json['progress'] as num?)?.toInt(),
+    message: json['message'] as String?,
+    error: json['error'] as String?,
+  );
+}
+
+// ---- folders ----------------------------------------------------------------
+
+enum AccessLevel { edit, view }
+
+class AccessEntry {
+  const AccessEntry(this.userId, this.level);
+
+  final int userId;
+  final AccessLevel level;
+
+  Map<String, dynamic> toJson() => {'userId': userId, 'level': level.name};
+
+  factory AccessEntry.fromJson(Map<String, dynamic> json) =>
+      AccessEntry(json['userId'] as int, AccessLevel.values.byName(json['level'] as String));
+}
+
+enum FolderKind { shared, personal }
+
+class Folder {
+  const Folder({
+    required this.id,
+    required this.kind,
+    required this.name,
+    required this.path,
+    required this.access,
+    this.ownerName,
+    this.myAccess,
+  });
+
+  final int id;
+  final FolderKind kind;
+
+  /// Shared: the folder's name. Personal: the owner's username.
+  final String name;
+  final String path;
+  final List<AccessEntry> access;
+  final String? ownerName;
+  final AccessLevel? myAccess;
+
+  bool get isPersonal => kind == FolderKind.personal;
+
+  /// What to call the folder in the UI.
+  String get title => isPersonal ? 'My files' : name;
+
+  factory Folder.fromJson(Map<String, dynamic> json) => Folder(
+    id: json['id'] as int,
+    kind: FolderKind.values.byName(json['kind'] as String),
+    name: json['name'] as String,
+    path: json['path'] as String,
+    access: (json['access'] as List).map((a) => AccessEntry.fromJson(a as Map<String, dynamic>)).toList(),
+    ownerName: (json['owner'] as Map<String, dynamic>?)?['displayName'] as String?,
+    myAccess: json['myAccess'] == null ? null : AccessLevel.values.byName(json['myAccess'] as String),
+  );
+}
+
+class FolderList {
+  const FolderList({required this.storageReady, required this.folders});
+
+  final bool storageReady;
+  final List<Folder> folders;
+
+  List<Folder> get shared => folders.where((f) => !f.isPersonal).toList();
+}
+
+// ---- users ------------------------------------------------------------------
+
+class UserSummary {
+  const UserSummary({
+    required this.id,
+    required this.username,
+    required this.displayName,
+    required this.isAdmin,
+    required this.disabled,
+  });
+
+  final int id;
+  final String username;
+  final String displayName;
+  final bool isAdmin;
+  final bool disabled;
+
+  String get initials {
+    final parts = displayName.trim().split(RegExp(r'\s+'));
+    final letters = parts.take(2).map((p) => p.isEmpty ? '' : p[0]).join();
+    return (letters.isEmpty ? username.substring(0, 1) : letters).toUpperCase();
+  }
+
+  factory UserSummary.fromJson(Map<String, dynamic> json) => UserSummary(
+    id: json['id'] as int,
+    username: json['username'] as String,
+    displayName: json['displayName'] as String,
+    isAdmin: json['isAdmin'] as bool,
+    disabled: json['disabled'] as bool,
+  );
+}
+
+// ---- settings & activity ----------------------------------------------------
+
+class ServerSettings {
+  const ServerSettings({required this.hostname, required this.timezone});
+
+  final String hostname;
+  final String timezone;
+
+  factory ServerSettings.fromJson(Map<String, dynamic> json) =>
+      ServerSettings(hostname: json['hostname'] as String, timezone: json['timezone'] as String);
+}
+
+class ActivityEntry {
+  const ActivityEntry({required this.at, required this.message, this.username});
+
+  final DateTime at;
+  final String message;
+  final String? username;
+
+  factory ActivityEntry.fromJson(Map<String, dynamic> json) => ActivityEntry(
+    at: _date(json['at'])!,
+    message: json['message'] as String,
+    username: json['username'] as String?,
+  );
+}

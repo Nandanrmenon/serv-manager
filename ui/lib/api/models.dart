@@ -51,14 +51,18 @@ class User {
 }
 
 class Session {
-  const Session({required this.token, required this.user});
+  const Session({required this.token, required this.user, required this.setupComplete});
 
   final String token;
   final User user;
 
+  /// An administrator has finished (or skipped) the setup wizard.
+  final bool setupComplete;
+
   factory Session.fromJson(Map<String, dynamic> json) => Session(
     token: json['token'] as String,
     user: User.fromJson(json['user'] as Map<String, dynamic>),
+    setupComplete: json['setupComplete'] as bool? ?? true,
   );
 }
 
@@ -164,68 +168,3 @@ class SystemStats {
   }
 }
 
-enum DiskKind { hdd, ssd, nvme, usb, virtual, unknown }
-
-class Partition {
-  const Partition({
-    required this.name,
-    required this.size,
-    this.fsType,
-    this.label,
-    this.mountPoint,
-  });
-
-  final String name;
-  final int size;
-  final String? fsType;
-  final String? label;
-  final String? mountPoint;
-
-  factory Partition.fromJson(Map<String, dynamic> json) => Partition(
-    name: json['name'] as String,
-    size: (json['size'] as num).toInt(),
-    fsType: json['fsType'] as String?,
-    label: json['label'] as String?,
-    mountPoint: json['mountPoint'] as String?,
-  );
-}
-
-class Disk {
-  const Disk({
-    required this.name,
-    required this.path,
-    required this.model,
-    required this.serial,
-    required this.size,
-    required this.kind,
-    required this.isSystem,
-    required this.partitions,
-  });
-
-  final String name;
-  final String path;
-  final String model;
-  final String serial;
-  final int size;
-  final DiskKind kind;
-  final bool isSystem;
-  final List<Partition> partitions;
-
-  bool get isEmpty => partitions.isEmpty;
-
-  factory Disk.fromJson(Map<String, dynamic> json) => Disk(
-    name: json['name'] as String,
-    path: json['path'] as String,
-    model: json['model'] as String,
-    serial: json['serial'] as String,
-    size: (json['size'] as num).toInt(),
-    kind: DiskKind.values.firstWhere(
-      (k) => k.name == json['kind'],
-      orElse: () => DiskKind.unknown,
-    ),
-    isSystem: json['isSystem'] as bool,
-    partitions: (json['partitions'] as List)
-        .map((p) => Partition.fromJson(p as Map<String, dynamic>))
-        .toList(),
-  );
-}

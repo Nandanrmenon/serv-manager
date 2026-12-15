@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../api/api_client.dart';
 import '../../state/app_state.dart';
 import '../../widgets/brand.dart';
+import '../setup/step_indicator.dart';
 
 /// First run: create the administrator account.
 ///
@@ -106,7 +107,8 @@ class _SetupScreenState extends State<SetupScreen> {
     return AuthLayout(
       title: 'Welcome to HornbillOS',
       subtitle: 'Create the account you will use to manage this server.',
-      maxWidth: 460,
+      maxWidth: 560,
+      header: const StepIndicator(current: 0),
       child: AutofillGroup(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

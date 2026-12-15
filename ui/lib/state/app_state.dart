@@ -4,7 +4,8 @@ import 'package:web/web.dart' as web;
 import '../api/api_client.dart';
 import '../api/models.dart';
 
-enum AppStage { loading, unreachable, setup, signIn, ready }
+/// setup: no accounts yet (create the first admin); wizard: the rest of first-time setup.
+enum AppStage { loading, unreachable, setup, wizard, signIn, ready }
 
 /// Top-level app state: is the server reachable, is it set up, who is signed in.
 class AppState extends ChangeNotifier {
@@ -19,6 +20,9 @@ class AppState extends ChangeNotifier {
   AppStage stage = AppStage.loading;
   Health? health;
   User? user;
+
+  /// An administrator finished or skipped the setup wizard.
+  bool setupComplete = true;
 
   /// Shown on the sign-in screen after the session ran out.
   String? notice;
@@ -45,8 +49,10 @@ class AppState extends ChangeNotifier {
       if (saved != null) {
         api.token = saved;
         try {
-          user = await api.me();
-          stage = AppStage.ready;
+          final (me, complete) = await api.me();
+          user = me;
+          setupComplete = complete;
+          stage = _signedInStage();
         } on ApiException {
           _clearToken();
           stage = AppStage.signIn;
@@ -92,13 +98,30 @@ class AppState extends ChangeNotifier {
     api.token = session.token;
     web.window.localStorage.setItem(_tokenKey, session.token);
     user = session.user;
+    setupComplete = session.setupComplete;
     notice = null;
+    stage = _signedInStage();
+    notifyListeners();
+  }
+
+  AppStage _signedInStage() => user!.isAdmin && !setupComplete ? AppStage.wizard : AppStage.ready;
+
+  /// Last step of the wizard (or skip): never show it again.
+  Future<void> finishSetup() async {
+    await api.completeSetup();
+    setupComplete = true;
     stage = AppStage.ready;
     notifyListeners();
   }
 
+  /// After the user renames themselves in settings.
+  void updateUser(User updated) {
+    user = updated;
+    notifyListeners();
+  }
+
   void _sessionExpired() {
-    if (stage != AppStage.ready) return;
+    if (stage != AppStage.ready && stage != AppStage.wizard) return;
     _clearToken();
     user = null;
     notice = 'Your session ended. Please sign in again.';

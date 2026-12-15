@@ -2,10 +2,15 @@ import 'package:hornbill/hornbill.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../api/stats_stream.dart';
+import '../api/storage_models.dart';
 import '../screens/coming_soon_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
+import '../screens/folders/folders_screen.dart';
+import '../screens/settings/settings_screen.dart';
 import '../screens/storage/storage_screen.dart';
+import '../screens/users/users_screen.dart';
 import '../state/app_state.dart';
 import '../widgets/brand.dart';
 import 'sections.dart';
@@ -22,12 +27,23 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   final _scaffoldKey = GlobalKey<HScaffoldState>();
-  late final StatsStream _stats = StatsStream(widget.state.api)..start();
-  Section _section = Section.dashboard;
+
+  /// Live server figures; only administrators see the dashboard.
+  StatsStream? _stats;
+  late Section _section = _isAdmin ? Section.dashboard : Section.folders;
+
+  bool get _isAdmin => widget.state.user!.isAdmin;
+  List<Section> get _sections => Section.visibleTo(isAdmin: _isAdmin);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isAdmin) _stats = StatsStream(widget.state.api)..start();
+  }
 
   @override
   void dispose() {
-    _stats.close();
+    _stats?.close();
     super.dispose();
   }
 
@@ -36,40 +52,35 @@ class _AppShellState extends State<AppShell> {
     _scaffoldKey.currentState?.closeDrawer();
   }
 
-  Widget _page() => switch (_section) {
-    Section.dashboard => DashboardScreen(api: widget.state.api, stats: _stats),
-    Section.storage => StorageScreen(api: widget.state.api),
-    Section.folders => const ComingSoonScreen(
-      icon: Symbols.folder_rounded,
-      title: 'Folders',
-      message: 'Create folders for photos, documents and backups, and choose who can open them.',
-      milestone: 2,
-    ),
-    Section.shares => const ComingSoonScreen(
-      icon: Symbols.folder_shared_rounded,
-      title: 'Sharing',
-      message: 'Open your folders from Windows, Mac and phones on your network.',
-      milestone: 3,
-    ),
-    Section.apps => const ComingSoonScreen(
-      icon: Symbols.apps_rounded,
-      title: 'Apps',
-      message: 'Install media servers, photo backup, ad blockers and more with one click.',
-      milestone: 4,
-    ),
-    Section.users => const ComingSoonScreen(
-      icon: Symbols.group_rounded,
-      title: 'Users',
-      message: 'Add family members and give each one their own space.',
-      milestone: 2,
-    ),
-    Section.settings => const ComingSoonScreen(
-      icon: Symbols.settings_rounded,
-      title: 'Settings',
-      message: 'Server name, time zone, network and updates.',
-      milestone: 2,
-    ),
-  };
+  void _meChanged(UserSummary updated) {
+    widget.state.updateUser(
+      User(id: updated.id, username: updated.username, displayName: updated.displayName, isAdmin: updated.isAdmin),
+    );
+  }
+
+  Widget _page() {
+    final api = widget.state.api;
+    final user = widget.state.user!;
+    return switch (_section) {
+      Section.dashboard => DashboardScreen(api: api, stats: _stats!, onOpenStorage: () => _select(Section.storage)),
+      Section.storage => StorageScreen(api: api),
+      Section.folders => FoldersScreen(api: api, user: user, onOpenStorage: () => _select(Section.storage)),
+      Section.shares => const ComingSoonScreen(
+        icon: Symbols.folder_shared_rounded,
+        title: 'Sharing',
+        message: 'Open your folders from Windows, Mac and phones on your network.',
+        milestone: 3,
+      ),
+      Section.apps => const ComingSoonScreen(
+        icon: Symbols.apps_rounded,
+        title: 'Apps',
+        message: 'Install media servers, photo backup, ad blockers and more with one click.',
+        milestone: 4,
+      ),
+      Section.users => UsersScreen(api: api, me: user, onMeChanged: _meChanged),
+      Section.settings => SettingsScreen(api: api, user: user),
+    };
+  }
 
   HSideBar _sidebar({bool collapsible = true}) {
     final user = widget.state.user!;
@@ -82,10 +93,10 @@ class _AppShellState extends State<AppShell> {
           children: [BrandMark(size: 28), Text('HornbillOS')],
         ),
       ),
-      selectedIndex: _section.index,
-      onItemSelected: (index) => _select(Section.values[index]),
+      selectedIndex: _sections.indexOf(_section),
+      onItemSelected: (index) => _select(_sections[index]),
       items: [
-        for (final section in Section.values)
+        for (final section in _sections)
           HSideBarItem(
             icon: section.icon,
             label: section.label,

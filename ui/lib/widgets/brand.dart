@@ -29,12 +29,16 @@ class AuthLayout extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.header,
     required this.child,
     this.maxWidth = 420,
   });
 
   final String title;
   final String? subtitle;
+
+  /// Shown above the title, e.g. setup progress.
+  final Widget? header;
   final Widget child;
   final double maxWidth;
 
@@ -54,6 +58,7 @@ class AuthLayout extends StatelessWidget {
               children: [
                 const Center(child: BrandMark(size: 56)),
                 const SizedBox(height: 16),
+                if (header != null) ...[header!, const SizedBox(height: 24)],
                 Text(title, textAlign: TextAlign.center, style: text.headlineSmall),
                 if (subtitle != null) ...[
                   const SizedBox(height: 6),

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../api/api_client.dart';
 import '../../api/models.dart';
 import '../../api/stats_stream.dart';
+import '../../api/storage_models.dart';
 import '../../util/format.dart';
 import '../../widgets/section_card.dart';
 import '../../widgets/sparkline.dart';
@@ -12,10 +13,11 @@ import '../../widgets/stat_tile.dart';
 import '../../widgets/usage_meter.dart';
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key, required this.api, required this.stats});
+  const DashboardScreen({super.key, required this.api, required this.stats, required this.onOpenStorage});
 
   final ApiClient api;
   final StatsStream stats;
+  final VoidCallback onOpenStorage;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -23,6 +25,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   late final Future<SystemInfo> _info = widget.api.systemInfo();
+  late final Future<StorageOverview> _storage = widget.api.storage();
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +48,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 )
               else ...[
                 _KpiRow(history: history),
-                _StorageCard(volumes: history.last.volumes),
+                FutureBuilder<StorageOverview>(
+                  future: _storage,
+                  builder: (context, storage) => _StorageCard(
+                    volumes: history.last.volumes,
+                    pool: storage.data?.pool,
+                    onOpenStorage: widget.onOpenStorage,
+                  ),
+                ),
               ],
               if (info.hasData) _AboutCard(info: info.data!),
               if (info.hasError)
@@ -185,42 +195,74 @@ class _KpiRow extends StatelessWidget {
 }
 
 class _StorageCard extends StatelessWidget {
-  const _StorageCard({required this.volumes});
+  const _StorageCard({required this.volumes, required this.pool, required this.onOpenStorage});
 
   final List<VolumeUsage> volumes;
 
+  /// Null while loading.
+  final Pool? pool;
+  final VoidCallback onOpenStorage;
+
   @override
   Widget build(BuildContext context) {
+    final pool = this.pool;
+    final system = volumes.where((v) => v.mountPoint == '/').firstOrNull;
+    final problem = pool?.problem;
     return SectionCard(
       title: 'Storage',
       icon: Symbols.hard_drive_rounded,
-      child: volumes.length <= 1
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 16,
-              children: [
-                for (final v in volumes)
-                  UsageMeter(label: v.label, used: v.used, total: v.total, detail: 'HornbillOS and apps'),
-                const HStatusCard(
-                  status: HStatus.info,
-                  fullWidth: true,
-                  child: Text('No storage drives are set up yet. Storage setup arrives in the next update.'),
-                ),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 20,
-              children: [
-                for (final v in volumes)
-                  UsageMeter(
-                    label: v.label,
-                    used: v.used,
-                    total: v.total,
-                    detail: v.mountPoint == '/' ? 'HornbillOS and apps' : 'Your files',
-                  ),
-              ],
+      trailing: HButton(
+        label: const Text('Manage'),
+        size: HButtonSize.sm,
+        variant: HButtonVariant.light,
+        onPressed: onOpenStorage,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 20,
+        children: [
+          if (pool != null && pool.ready)
+            UsageMeter(
+              label: 'Your files',
+              used: pool.used,
+              total: pool.total,
+              detail: pool.converting
+                  ? 'Adding a copy on the new drive…'
+                  : pool.mirrored
+                  ? 'Every file kept on two drives'
+                  : pool.spread
+                  ? 'Spread over ${pool.devices.length} drives, without copies'
+                  : 'On one drive, without a copy',
             ),
+          if (problem != null)
+            HStatusCard(status: HStatus.error, fullWidth: true, child: Text(problem))
+          else if (pool != null && pool.ready && !pool.mirrored && !pool.converting)
+            HStatusCard(
+              status: HStatus.warning,
+              fullWidth: true,
+              child: Text(
+                pool.spread
+                    ? 'Your files have no copies. If a drive fails, files on it are lost.'
+                    : 'Your files are on one drive. Add another drive to keep a copy of everything.',
+              ),
+            ),
+          if (pool != null && pool.state == PoolState.none)
+            HStatusCard(
+              status: HStatus.info,
+              fullWidth: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 12,
+                children: [
+                  const Text('Storage is not set up yet. Choose the drives that will hold your files.'),
+                  HButton(label: const Text('Set up storage'), size: HButtonSize.sm, onPressed: onOpenStorage),
+                ],
+              ),
+            ),
+          if (system != null)
+            UsageMeter(label: 'System drive', used: system.used, total: system.total, detail: 'HornbillOS and apps'),
+        ],
+      ),
     );
   }
 }

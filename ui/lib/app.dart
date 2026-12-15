@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'screens/auth/setup_screen.dart';
 import 'screens/auth/sign_in_screen.dart';
 import 'screens/auth/status_screens.dart';
+import 'screens/setup/setup_wizard.dart';
 import 'shell/app_shell.dart';
 import 'state/app_state.dart';
 
@@ -40,6 +41,7 @@ class HornbillOSApp extends StatelessWidget {
               onRetry: state.bootstrap,
             ),
             AppStage.setup => SetupScreen(key: const ValueKey('setup'), state: state),
+            AppStage.wizard => SetupWizard(key: const ValueKey('wizard'), state: state),
             AppStage.signIn => SignInScreen(key: const ValueKey('sign-in'), state: state),
             AppStage.ready => AppShell(key: const ValueKey('shell'), state: state),
           },
