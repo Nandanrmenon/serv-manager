@@ -11,6 +11,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "test": "node --test test/",
     "build": "tsc",
     "start": "node dist/main.js"
   },

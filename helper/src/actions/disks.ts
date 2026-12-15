@@ -1,20 +1,14 @@
-import { ActionError, run } from '../exec.ts';
+import { listBlockDevices } from '../disks.ts';
 import { onlyKeys } from '../validate.ts';
-import type { Action } from './index.ts';
-
-const LSBLK_COLUMNS = 'NAME,PATH,TYPE,SIZE,MODEL,SERIAL,ROTA,TRAN,FSTYPE,LABEL,MOUNTPOINTS';
+import { action } from './types.ts';
 
 /** Lists block devices with lsblk. Root is needed for serial numbers. */
-export const disksList: Action = {
+export const disksList = action({
+  mutating: false,
   validate(params) {
     onlyKeys(params, []);
   },
-  async run() {
-    const { stdout } = await run('/usr/bin/lsblk', ['--json', '--bytes', '--tree', '--output', LSBLK_COLUMNS]);
-    try {
-      return JSON.parse(stdout) as unknown;
-    } catch {
-      throw new ActionError('command_failed', 'lsblk returned invalid JSON');
-    }
+  async run(_params, sys) {
+    return { blockdevices: await listBlockDevices(sys) };
   },
-};
+});

@@ -1,16 +1,39 @@
-import type { Params } from '../validate.ts';
 import { disksList } from './disks.ts';
+import { foldersCreate, foldersDelete, foldersMove, foldersSetMembers, foldersSize } from './folders.ts';
+import { storageAddDisk, storageCreate, storageStatus } from './storage.ts';
+import { systemSetHostname, systemSetTimezone, systemSettings, systemTimezones } from './system.ts';
+import type { Action } from './types.ts';
+import { usersEnsure, usersRemove, usersSetEnabled, usersSetSharePassword } from './users.ts';
 
-export interface Action {
-  /** Throws ActionError('invalid_params', …) if params are not exactly what is expected. */
-  validate(params: Params): void;
-  run(params: Params): Promise<unknown>;
-}
+export type { Action } from './types.ts';
 
 /**
  * The complete list of things the API may ask root to do. Anything not in
- * this map is refused. Each new action must validate every parameter.
+ * this map is refused. Each action validates every parameter itself.
  */
-export const actions: ReadonlyMap<string, Action> = new Map<string, Action>([
+export const actions: ReadonlyMap<string, Action<any>> = new Map<string, Action<any>>([
   ['disks.list', disksList],
+
+  ['storage.status', storageStatus],
+  ['storage.create', storageCreate],
+  ['storage.addDisk', storageAddDisk],
+
+  ['users.ensure', usersEnsure],
+  ['users.setSharePassword', usersSetSharePassword],
+  ['users.setEnabled', usersSetEnabled],
+  ['users.remove', usersRemove],
+
+  ['folders.create', foldersCreate],
+  ['folders.setMembers', foldersSetMembers],
+  ['folders.move', foldersMove],
+  ['folders.delete', foldersDelete],
+  ['folders.size', foldersSize],
+
+  ['system.settings', systemSettings],
+  ['system.timezones', systemTimezones],
+  ['system.setHostname', systemSetHostname],
+  ['system.setTimezone', systemSetTimezone],
 ]);
+
+/** Actions whose parameters must never be logged. */
+export const SECRET_ACTIONS = new Set(['users.setSharePassword']);

@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import net from 'node:net';
-import { actions } from './actions/index.ts';
+import { actions, SECRET_ACTIONS } from './actions/index.ts';
+import { BIN } from './constants.ts';
+import { ActionError, realSys } from './sys.ts';
 import type { Params } from './validate.ts';
-import { ActionError } from './exec.ts';
 
 /**
  * hornbillos-helper: the only HornbillOS process that runs as root.
@@ -31,25 +32,41 @@ function groupId(name: string): number {
   return gid;
 }
 
+/** Mutating actions run strictly one after another (no two disk formats at once). */
+let queue: Promise<unknown> = Promise.resolve();
+function serialized<T>(task: () => Promise<T>): Promise<T> {
+  const result = queue.then(task, task);
+  queue = result.catch(() => undefined);
+  return result;
+}
+
 async function handle(line: string): Promise<string> {
   let id: unknown = null;
+  let name = '?';
   try {
     const request = JSON.parse(line) as { id?: unknown; action?: unknown; params?: unknown };
     id = request.id;
     if (typeof request.id !== 'string' || typeof request.action !== 'string') {
       throw new ActionError('invalid_request', 'Request needs a string id and action');
     }
-    const params = request.params ?? {};
-    if (typeof params !== 'object' || params === null || Array.isArray(params)) {
+    name = request.action;
+    const raw = request.params ?? {};
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
       throw new ActionError('invalid_request', 'params must be an object');
     }
-    const action = actions.get(request.action);
-    if (!action) throw new ActionError('unknown_action', `Action "${request.action}" is not allowed`);
+    const action = actions.get(name);
+    if (!action) throw new ActionError('unknown_action', `Action "${name}" is not allowed`);
 
-    action.validate(params as Params);
+    const params = action.validate(raw as Params);
     const started = Date.now();
-    const result = await action.run(params as Params);
-    log('info', 'action done', { action: request.action, ms: Date.now() - started });
+    const result = action.mutating
+      ? await serialized(() => action.run(params, realSys))
+      : await action.run(params, realSys);
+    log('info', 'action done', {
+      action: name,
+      ms: Date.now() - started,
+      ...(action.mutating && !SECRET_ACTIONS.has(name) ? { params } : {}),
+    });
     return JSON.stringify({ id, ok: true, result });
   } catch (err) {
     const safe =
@@ -60,10 +77,18 @@ async function handle(line: string): Promise<string> {
           : { code: 'internal', message: 'The helper hit an unexpected error' };
     log(safe.code === 'internal' ? 'error' : 'warn', 'action failed', {
       id,
+      action: name,
       code: safe.code,
       error: err instanceof Error ? err.message : String(err),
     });
     return JSON.stringify({ id, ok: false, error: safe });
+  }
+}
+
+function checkPrograms(): void {
+  const missing = Object.values(BIN).filter((file) => !fs.existsSync(file));
+  if (missing.length > 0) {
+    log('warn', 'some programs are missing; related actions will fail', { missing });
   }
 }
 
@@ -72,6 +97,7 @@ function serve(): void {
     log('error', 'hornbillos-helper must run as root');
     process.exit(1);
   }
+  checkPrograms();
 
   if (fs.existsSync(SOCKET)) fs.unlinkSync(SOCKET);
   const server = net.createServer((socket) => {

@@ -1,0 +1,52 @@
+/** Where the storage pool is mounted. Folders live directly inside it. */
+export const STORAGE_ROOT = '/srv/storage';
+
+/** Personal folders: /srv/storage/Personal/<username>. */
+export const PERSONAL_ROOT = '/srv/storage/Personal';
+
+/** btrfs label that marks a HornbillOS storage pool. */
+export const STORAGE_LABEL = 'hornbill-storage';
+
+/** Every Linux account that HornbillOS manages or has adopted is in this group. */
+export const USERS_GROUP = 'hornbill-users';
+
+/** Marker in the comment field of Linux accounts HornbillOS created (and may delete). */
+export const MANAGED_MARKER = '[hornbillos]';
+
+/** Mount options for the pool. nofail: a missing drive must never stop the server booting. */
+export const MOUNT_OPTIONS = 'defaults,noatime,compress=zstd:1,nofail,x-systemd.device-timeout=10s';
+
+/** Per-folder access groups: hbf<id>-edit and hbf<id>-view. */
+export function folderGroup(id: number, level: 'edit' | 'view'): string {
+  return `hbf${id}-${level}`;
+}
+
+export const BIN = {
+  lsblk: '/usr/bin/lsblk',
+  findmnt: '/usr/bin/findmnt',
+  wipefs: '/usr/sbin/wipefs',
+  mkfsBtrfs: '/usr/sbin/mkfs.btrfs',
+  btrfs: '/usr/bin/btrfs',
+  blkid: '/usr/sbin/blkid',
+  udevadm: '/usr/bin/udevadm',
+  mount: '/usr/bin/mount',
+  systemctl: '/usr/bin/systemctl',
+  getent: '/usr/bin/getent',
+  id: '/usr/bin/id',
+  useradd: '/usr/sbin/useradd',
+  usermod: '/usr/sbin/usermod',
+  userdel: '/usr/sbin/userdel',
+  groupadd: '/usr/sbin/groupadd',
+  groupdel: '/usr/sbin/groupdel',
+  gpasswd: '/usr/bin/gpasswd',
+  smbpasswd: '/usr/bin/smbpasswd',
+  setfacl: '/usr/bin/setfacl',
+  chown: '/usr/bin/chown',
+  chmod: '/usr/bin/chmod',
+  mv: '/usr/bin/mv',
+  du: '/usr/bin/du',
+  stat: '/usr/bin/stat',
+  find: '/usr/bin/find',
+  hostnamectl: '/usr/bin/hostnamectl',
+  timedatectl: '/usr/bin/timedatectl',
+} as const;
