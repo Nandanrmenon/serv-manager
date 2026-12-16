@@ -87,6 +87,22 @@ const migrations: string[] = [
   ALTER TABLE folders ADD COLUMN time_machine INTEGER NOT NULL DEFAULT 0;
   UPDATE folders SET time_machine = 1 WHERE kind = 'shared' AND name = 'Backups' COLLATE NOCASE;
   `,
+
+  // 4: App Store
+  `
+  CREATE TABLE apps (
+    id          TEXT PRIMARY KEY,
+    -- JSON: port settings as numbers, folder settings as folder ids
+    settings    TEXT NOT NULL,
+    -- installing: first install not finished; ready; broken: the last change failed
+    status      TEXT NOT NULL CHECK (status IN ('installing', 'ready', 'broken')),
+    -- installed version (Docker apps); changes only when an administrator updates
+    version     TEXT,
+    error       TEXT,
+    installed_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at  TEXT
+  );
+  `,
 ];
 
 /** Small helpers for the settings table. */

@@ -8,6 +8,8 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Return a non-zero exit instead of throwing. */
   allowFail?: boolean;
+  /** Extra environment variables (on top of a fixed, minimal environment). */
+  env?: Record<string, string>;
 }
 
 export interface RunResult {
@@ -27,6 +29,10 @@ export interface Sys {
   writeFile(file: string, data: string, mode?: number): Promise<void>;
   mkdir(dir: string, mode: number): Promise<void>;
   exists(file: string): Promise<boolean>;
+  /** Deletes one file (never a directory, never recursively). Missing files are ignored. */
+  removeFile(file: string): Promise<void>;
+  /** Deletes an empty directory. Missing directories are ignored. */
+  removeDir(dir: string): Promise<void>;
 }
 
 /** An error whose code and message are safe to send back to the API. */
@@ -46,10 +52,10 @@ const ENV = { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', LANG: 'C.UTF-8', LC_ALL: 'C
  * interpreted as shell syntax. Programs are given by absolute path.
  */
 function run(file: string, args: readonly string[], options: RunOptions = {}): Promise<RunResult> {
-  const { input, timeoutMs = 60_000, allowFail = false } = options;
+  const { input, timeoutMs = 60_000, allowFail = false, env } = options;
   return new Promise((resolve, reject) => {
     // stdin is only a pipe when there is something to send; otherwise /dev/null.
-    const child = spawn(file, args, { env: ENV, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+    const child = spawn(file, args, { env: { ...ENV, ...env }, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     let timedOut = false;
@@ -104,6 +110,16 @@ export const realSys: Sys = {
       return true;
     } catch {
       return false;
+    }
+  },
+  async removeFile(file) {
+    await fs.rm(file, { force: true, recursive: false });
+  },
+  async removeDir(dir) {
+    try {
+      await fs.rmdir(dir);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     }
   },
 };

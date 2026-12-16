@@ -4,6 +4,8 @@ import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
+import { appRoutes } from './api/apps.ts';
+import { loadCatalog } from './apps/catalog.ts';
 import { authRoutes } from './api/auth.ts';
 import type { AppContext } from './api/context.ts';
 import { folderRoutes } from './api/folders.ts';
@@ -17,6 +19,7 @@ import type { Config } from './config.ts';
 import { openDatabase } from './db/database.ts';
 import { HelperError, type Helper } from './helper/client.ts';
 import { ActivityLog } from './services/activity.ts';
+import { AppService, type AppTiming } from './services/apps.ts';
 import { AppError, helperErrorStatus } from './services/errors.ts';
 import { FolderService } from './services/folders.ts';
 import { JobRunner } from './services/jobs.ts';
@@ -35,6 +38,8 @@ export interface ServerOverrides {
   jobPollMs?: number;
   /** Delay before applying sharing changes (tests use 0). */
   sharingDelayMs?: number;
+  /** How long app jobs wait for an app to come up (tests use 0). */
+  appTiming?: Partial<AppTiming>;
 }
 
 export async function buildServer(
@@ -68,6 +73,21 @@ export async function buildServer(
     overrides.sharingDelayMs,
   );
 
+  const apps = new AppService(
+    {
+      db,
+      helper,
+      jobs,
+      folders,
+      settings,
+      activity,
+      catalog: loadCatalog(config.catalogDir, (msg) => app.log.warn(msg)),
+      apiPort: config.port,
+    },
+    app.log,
+    overrides.appTiming,
+  );
+
   const ctx: AppContext = {
     config,
     db,
@@ -82,6 +102,7 @@ export async function buildServer(
     storage,
     settings,
     sharing,
+    apps,
   };
 
   app.decorateRequest('user', null);
@@ -120,6 +141,7 @@ export async function buildServer(
   await userRoutes(app, ctx);
   await settingsRoutes(app, ctx);
   await sharingRoutes(app, ctx);
+  await appRoutes(app, ctx);
 
   await serveUi(app, config.uiDir);
 

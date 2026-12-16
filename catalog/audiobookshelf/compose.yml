@@ -1,0 +1,20 @@
+services:
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:2.39.0@sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed
+    group_add:
+      - "${BOOKS_GID}"
+    ports:
+      - "${PORT}:80"
+    environment:
+      TZ: "${TZ}"
+    volumes:
+      - type: bind
+        source: ${APP_DATA}/config
+        target: /config
+      - type: bind
+        source: ${APP_DATA}/metadata
+        target: /metadata
+      - type: bind
+        source: ${BOOKS}
+        target: /audiobooks
+    restart: unless-stopped

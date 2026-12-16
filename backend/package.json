@@ -13,7 +13,7 @@
     "dev": "node --watch src/main.ts",
     "dev:real": "HORNBILL_SYSTEM=real node --watch src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/",
+    "test": "node --test \"test/**/*.test.ts\"",
     "build": "tsc",
     "start": "node dist/main.js"
   },

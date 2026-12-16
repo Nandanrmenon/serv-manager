@@ -1,0 +1,39 @@
+{
+  "id": "syncthing",
+  "name": "Syncthing",
+  "version": "2.2.0",
+  "summary": "Keep a folder in sync with your laptop and phone.",
+  "description": "Syncthing copies changes between this server and your other devices as soon as they happen, directly, without a cloud service in between. Install Syncthing on each device you want to sync with.",
+  "category": "files",
+  "icon": "sync",
+  "website": "https://syncthing.net",
+  "type": "docker-compose",
+  "web": {
+    "port": "port",
+    "path": "/"
+  },
+  "fixedPorts": [
+    22000,
+    21027
+  ],
+  "dataDirs": [
+    "config"
+  ],
+  "settings": [
+    {
+      "key": "port",
+      "type": "port",
+      "label": "Web page port",
+      "default": 8384
+    },
+    {
+      "key": "folder",
+      "type": "folder",
+      "label": "Folder to sync",
+      "description": "Syncthing can add, change and delete files in this folder.",
+      "default": "Documents",
+      "access": "edit"
+    }
+  ],
+  "notes": "Open Syncthing and set a username and password under Actions > Settings > GUI first. The folder you chose is at /var/syncthing/data."
+}

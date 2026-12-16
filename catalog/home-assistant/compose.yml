@@ -1,0 +1,12 @@
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.12.2@sha256:03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d
+    # Host networking lets it discover devices on the local network.
+    network_mode: host
+    environment:
+      TZ: "${TZ}"
+    volumes:
+      - type: bind
+        source: ${APP_DATA}/config
+        target: /config
+    restart: unless-stopped

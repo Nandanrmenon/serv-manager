@@ -33,6 +33,18 @@ export function folderGroup(id: number, level: 'edit' | 'view'): string {
   return `hbf${id}-${level}`;
 }
 
+/** The App Store catalog, installed read-only (root-owned). The helper only runs apps described here. */
+export const CATALOG_DIR = process.env.HORNBILL_CATALOG_DIR ?? '/usr/share/hornbillos/catalog';
+
+/** Each installed app's compose file, settings and generated secrets (root only). */
+export const APPS_DIR = '/var/lib/hornbillos-apps';
+
+/** Each app's own data, on the storage pool: one btrfs subvolume per app. */
+export const APPS_DATA_ROOT = '/srv/storage/.apps';
+
+/** System account that apps run as, where their images allow it. */
+export const APPS_USER = 'hornbill-apps';
+
 export const BIN = {
   lsblk: '/usr/bin/lsblk',
   findmnt: '/usr/bin/findmnt',
@@ -65,4 +77,8 @@ export const BIN = {
   ufw: '/usr/sbin/ufw',
   hostnamectl: '/usr/bin/hostnamectl',
   timedatectl: '/usr/bin/timedatectl',
+  docker: '/usr/bin/docker',
+  aptGet: '/usr/bin/apt-get',
+  dpkgQuery: '/usr/bin/dpkg-query',
+  journalctl: '/usr/bin/journalctl',
 } as const;

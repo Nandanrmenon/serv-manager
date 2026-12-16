@@ -1,3 +1,15 @@
+import {
+  appsConfigure,
+  appsLog,
+  appsPrepare,
+  appsPull,
+  appsRemove,
+  appsRollback,
+  appsSnapshot,
+  appsStart,
+  appsStatus,
+  appsStop,
+} from './apps.ts';
 import { disksList } from './disks.ts';
 import { foldersCreate, foldersDelete, foldersMove, foldersSetMembers, foldersSize } from './folders.ts';
 import { sharingApply, sharingStatus } from './sharing.ts';
@@ -37,6 +49,17 @@ export const actions: ReadonlyMap<string, Action<any>> = new Map<string, Action<
   ['system.timezones', systemTimezones],
   ['system.setHostname', systemSetHostname],
   ['system.setTimezone', systemSetTimezone],
+
+  ['apps.status', appsStatus],
+  ['apps.prepare', appsPrepare],
+  ['apps.configure', appsConfigure],
+  ['apps.pull', appsPull],
+  ['apps.start', appsStart],
+  ['apps.stop', appsStop],
+  ['apps.snapshot', appsSnapshot],
+  ['apps.rollback', appsRollback],
+  ['apps.remove', appsRemove],
+  ['apps.log', appsLog],
 ]);
 
 /** Actions whose parameters must never be logged. */

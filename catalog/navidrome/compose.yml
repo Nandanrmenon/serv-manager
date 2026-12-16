@@ -1,0 +1,19 @@
+services:
+  navidrome:
+    image: docker.io/deluan/navidrome:0.65.0@sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4
+    user: "${APP_UID}:${APP_GID}"
+    group_add:
+      - "${MUSIC_GID}"
+    ports:
+      - "${PORT}:4533"
+    environment:
+      TZ: "${TZ}"
+    volumes:
+      - type: bind
+        source: ${APP_DATA}/data
+        target: /data
+      - type: bind
+        source: ${MUSIC}
+        target: /music
+        read_only: true
+    restart: unless-stopped

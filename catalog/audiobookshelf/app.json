@@ -1,0 +1,36 @@
+{
+  "id": "audiobookshelf",
+  "name": "Audiobookshelf",
+  "version": "2.39.0",
+  "summary": "Audiobooks and podcasts that remember where you stopped.",
+  "description": "Audiobookshelf plays the audiobooks and podcasts in a folder, keeps your place across devices and can download new podcast episodes. There are apps for Android and iPhone.",
+  "category": "media",
+  "icon": "headphones",
+  "website": "https://www.audiobookshelf.org",
+  "type": "docker-compose",
+  "web": {
+    "port": "port",
+    "path": "/"
+  },
+  "dataDirs": [
+    "config",
+    "metadata"
+  ],
+  "settings": [
+    {
+      "key": "port",
+      "type": "port",
+      "label": "Web page port",
+      "default": 13378
+    },
+    {
+      "key": "books",
+      "type": "folder",
+      "label": "Audiobooks and podcasts",
+      "description": "Audiobookshelf can add files here (for example new podcast episodes).",
+      "default": "Media",
+      "access": "edit"
+    }
+  ],
+  "notes": "Open Audiobookshelf, create the first account, then add a library with the folder /audiobooks."
+}

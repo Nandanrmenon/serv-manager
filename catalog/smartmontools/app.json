@@ -1,0 +1,19 @@
+{
+  "id": "smartmontools",
+  "name": "Drive health check",
+  "summary": "Watches your drives for signs that one is about to fail.",
+  "description": "Installs smartmontools, which reads the health information that drives keep about themselves and records warnings in the system log. HornbillOS will show these warnings in a later version.",
+  "category": "tools",
+  "icon": "hard_drive",
+  "website": "https://www.smartmontools.org",
+  "type": "apt",
+  "settings": [],
+  "apt": {
+    "packages": [
+      "smartmontools"
+    ],
+    "services": [
+      "smartmontools.service"
+    ]
+  }
+}

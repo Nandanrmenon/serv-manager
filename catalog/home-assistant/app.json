@@ -1,0 +1,20 @@
+{
+  "id": "home-assistant",
+  "name": "Home Assistant",
+  "version": "2026.12.2",
+  "summary": "Control your lights, heating and smart devices in one place.",
+  "description": "Home Assistant finds the smart devices on your network and lets you control them, see their history and automate them, without depending on each maker's cloud.",
+  "category": "home",
+  "icon": "home",
+  "website": "https://www.home-assistant.io",
+  "type": "docker-compose",
+  "web": {
+    "fixedPort": 8123,
+    "path": "/"
+  },
+  "dataDirs": [
+    "config"
+  ],
+  "settings": [],
+  "notes": "Open Home Assistant and create your account. It looks for devices on your network by itself."
+}

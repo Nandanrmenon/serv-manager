@@ -1,0 +1,22 @@
+services:
+  syncthing:
+    image: docker.io/syncthing/syncthing:2.2.0@sha256:49a99e4b6c1304ecd7b726a0fc04c6481a51aa47b5b1cecfb7b595f2ef4f9078
+    hostname: hornbillos
+    user: "${APP_UID}:${APP_GID}"
+    group_add:
+      - "${FOLDER_GID}"
+    ports:
+      - "${PORT}:8384"
+      - "22000:22000/tcp"
+      - "22000:22000/udp"
+      - "21027:21027/udp"
+    environment:
+      TZ: "${TZ}"
+    volumes:
+      - type: bind
+        source: ${APP_DATA}/config
+        target: /var/syncthing/config
+      - type: bind
+        source: ${FOLDER}
+        target: /var/syncthing/data
+    restart: unless-stopped

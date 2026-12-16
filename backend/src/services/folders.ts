@@ -76,6 +76,10 @@ const DEFAULTS_DONE = 'folders.defaultsCreated';
 export class FolderService {
   /** Called whenever what is shared on the network may have changed (see SharingService). */
   onSharesChanged: () => void = () => undefined;
+  /** Names of installed apps that use a folder (see AppService). */
+  appsUsingFolder: (folderId: number) => string[] = () => [];
+  /** Called after a shared folder was renamed, so apps using it can follow. */
+  onFolderRenamed: (folderId: number) => void = () => undefined;
 
   private readonly db: Db;
   private readonly helper: Helper;
@@ -323,6 +327,7 @@ export class FolderService {
     this.db.prepare('UPDATE folders SET name = ? WHERE id = ?').run(name, id);
     this.activity.record(actor, `Renamed the folder "${row.name}" to "${name}"`);
     this.onSharesChanged();
+    this.onFolderRenamed(id);
     return this.get(id, actor);
   }
 
@@ -385,6 +390,13 @@ export class FolderService {
     if (row.kind !== 'shared') throw forbidden('Personal folders are removed together with their owner.');
     if (confirmName.trim() !== row.name) {
       throw badRequest('confirm_mismatch', 'Type the folder name exactly to confirm.');
+    }
+    const apps = this.appsUsingFolder(id);
+    if (apps.length > 0) {
+      throw conflict(
+        'in_use',
+        `${apps.join(' and ')} ${apps.length === 1 ? 'uses' : 'use'} this folder. Choose another folder in the app's settings, or remove the app, first.`,
+      );
     }
     await this.requireStorage();
     await this.helper.call('folders.delete', { id, location: { kind: 'shared', name: row.name } }, 600_000);

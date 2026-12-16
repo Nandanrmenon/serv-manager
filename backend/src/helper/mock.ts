@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { loadCatalog, type CatalogApp } from '../apps/catalog.ts';
 import { STORAGE_LABEL, type LsblkDevice } from '../storage/disks.ts';
 import type { FolderLocation, PoolStatus } from '../storage/types.ts';
 import { HelperError, type Helper } from './client.ts';
@@ -75,9 +77,27 @@ export class MockHelper implements Helper {
   groups = new Map<string, string[]>();
   private nextUid = 1001;
 
+  /** The App Store catalog the mock pretends to install from. */
+  readonly catalog: Map<string, CatalogApp>;
+  /** Docker has been installed (by the first Docker app). */
+  docker = false;
+  /** Installed apps. previous: the version kept by the last update's snapshot. */
+  apps = new Map<string, { version: string | null; running: boolean; previous: string | null }>();
+  /** "id@version" that start but keep crashing, to try out a failed update. */
+  brokenVersions = new Set<string>();
+
   /** speed < 1 makes the fake delays shorter (tests use 0). */
-  constructor(options: { speed?: number } = {}) {
+  constructor(options: { speed?: number; catalogDir?: string } = {}) {
     this.speed = options.speed ?? 1;
+    this.catalog = loadCatalog(options.catalogDir ?? path.join(import.meta.dirname, '../../../catalog'));
+  }
+
+  private catalogApp(id: string): CatalogApp {
+    return this.catalog.get(id) ?? fail('not_found', `There is no app called "${id}"`);
+  }
+
+  private installedApp(id: string) {
+    return this.apps.get(id) ?? fail('not_installed', `${id} is not installed`);
   }
 
   private wait(ms: number) {
@@ -295,6 +315,102 @@ export class MockHelper implements Helper {
           ].filter((c) => c.shares.length > 0)
         : [];
       return { installed: true, running, connections };
+    },
+
+    'apps.status': (p: { ids: string[] }) => ({
+      docker: this.docker,
+      apps: Object.fromEntries(
+        p.ids.map((id) => {
+          const app = this.apps.get(id);
+          if (!app) return [id, { state: 'missing', version: null, canUndo: false }];
+          const broken = this.brokenVersions.has(`${id}@${app.version}`);
+          const state = !app.running ? 'stopped' : broken ? 'partial' : 'running';
+          return [id, { state, version: app.version, canUndo: app.previous !== null }];
+        }),
+      ),
+    }),
+
+    'apps.prepare': async (p: { id: string }) => {
+      const app = this.catalogApp(p.id);
+      if (app.type !== 'docker-compose') return { installedDocker: false };
+      this.requirePool();
+      const installedDocker = !this.docker;
+      if (installedDocker) await this.wait(3000);
+      this.docker = true;
+      return { installedDocker };
+    },
+
+    'apps.configure': (p: { id: string; settings: Record<string, unknown>; update?: boolean }) => {
+      const app = this.catalogApp(p.id);
+      if (app.type === 'docker-compose') this.requirePool();
+      for (const value of Object.values(p.settings)) {
+        if (typeof value === 'object' && value !== null) {
+          const name = (value as { name: string }).name;
+          if (!this.folders.has(`/srv/storage/${name}`)) fail('not_found', `The folder "${name}" does not exist`);
+        }
+      }
+      const existing = this.apps.get(p.id);
+      if (!existing) this.apps.set(p.id, { version: app.version, running: false, previous: null });
+      else if (p.update) existing.version = app.version;
+      return { version: this.apps.get(p.id)!.version };
+    },
+
+    'apps.pull': async (p: { id: string }) => {
+      this.catalogApp(p.id);
+      await this.wait(4000);
+      return { ok: true };
+    },
+
+    'apps.start': async (p: { id: string }) => {
+      if (this.catalogApp(p.id).type === 'docker-compose') this.requirePool();
+      await this.wait(800);
+      this.installedApp(p.id).running = true;
+      return { ok: true };
+    },
+
+    'apps.stop': async (p: { id: string }) => {
+      await this.wait(500);
+      this.installedApp(p.id).running = false;
+      return { ok: true };
+    },
+
+    'apps.snapshot': async (p: { id: string }) => {
+      this.requirePool();
+      const app = this.installedApp(p.id);
+      await this.wait(800);
+      app.running = false;
+      app.previous = app.version;
+      return { version: app.version };
+    },
+
+    'apps.rollback': async (p: { id: string }) => {
+      this.requirePool();
+      const app = this.installedApp(p.id);
+      if (app.previous === null) fail('not_found', 'There is no earlier version to go back to');
+      await this.wait(1500);
+      app.version = app.previous;
+      app.previous = null;
+      app.running = true;
+      return { version: app.version };
+    },
+
+    'apps.remove': async (p: { id: string; deleteData?: boolean }) => {
+      this.catalogApp(p.id);
+      await this.wait(1500);
+      this.apps.delete(p.id);
+      return { deletedData: p.deleteData ?? false };
+    },
+
+    'apps.log': (p: { id: string }) => {
+      const app = this.installedApp(p.id);
+      const now = new Date().toISOString();
+      return {
+        text: [
+          `${now} ${p.id}  | Starting ${this.catalogApp(p.id).name} ${app.version ?? ''}`,
+          `${now} ${p.id}  | Listening for connections`,
+          `${now} ${p.id}  | (Demo mode: this is a sample log.)`,
+        ].join('\n'),
+      };
     },
 
     'system.settings': () => ({ hostname: this.hostname, timezone: this.timezone }),

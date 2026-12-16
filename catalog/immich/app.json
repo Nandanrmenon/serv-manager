@@ -1,0 +1,41 @@
+{
+  "id": "immich",
+  "name": "Immich",
+  "version": "3.4.2",
+  "summary": "Back up the photos and videos on your phone automatically.",
+  "description": "Immich backs up your phone's camera roll in the background, and lets you browse by date, place and people, and share albums. It can also show the pictures already in a folder. It needs at least 4 GB of memory.",
+  "category": "photos",
+  "icon": "photo_library",
+  "website": "https://immich.app",
+  "type": "docker-compose",
+  "web": {
+    "port": "port",
+    "path": "/"
+  },
+  "dataDirs": [
+    "library",
+    "database",
+    "model-cache"
+  ],
+  "settings": [
+    {
+      "key": "port",
+      "type": "port",
+      "label": "Web page port",
+      "default": 2283
+    },
+    {
+      "key": "photos",
+      "type": "folder",
+      "label": "Photos to show",
+      "description": "Pictures already in this folder can be added to Immich. Immich can view it but not change it.",
+      "default": "Photos",
+      "access": "view"
+    },
+    {
+      "key": "db_password",
+      "type": "secret"
+    }
+  ],
+  "notes": "Open Immich and create the first account. To show the pictures you already have, add an External Library with the path /mnt/photos. Then install the Immich app on your phone and sign in with this server's address."
+}

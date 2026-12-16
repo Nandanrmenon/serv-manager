@@ -1,0 +1,36 @@
+{
+  "id": "jellyfin",
+  "name": "Jellyfin",
+  "version": "12.4",
+  "summary": "Watch your films, shows and music on your TV, phone or browser.",
+  "description": "Jellyfin turns the videos and music in a folder into a library with posters, descriptions and progress, like your own streaming service. There are Jellyfin apps for smart TVs, phones, Android TV, Fire TV and Roku.",
+  "category": "media",
+  "icon": "movie",
+  "website": "https://jellyfin.org",
+  "type": "docker-compose",
+  "web": {
+    "port": "port",
+    "path": "/"
+  },
+  "dataDirs": [
+    "config",
+    "cache"
+  ],
+  "settings": [
+    {
+      "key": "port",
+      "type": "port",
+      "label": "Web page port",
+      "default": 8096
+    },
+    {
+      "key": "media",
+      "type": "folder",
+      "label": "Videos and music",
+      "description": "Jellyfin can view this folder but not change it.",
+      "default": "Media",
+      "access": "view"
+    }
+  ],
+  "notes": "Open Jellyfin and follow its setup. When it asks for a library, choose the folder /media."
+}

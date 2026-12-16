@@ -13,6 +13,8 @@ export interface Config {
   helperSocket: string;
   /** mock = fake data for UI work on any OS; real = talk to this Linux machine. */
   system: SystemMode;
+  /** App Store catalog (catalog/ in this repo; installed to /usr/share/hornbillos/catalog). */
+  catalogDir: string;
   /** Allow cross-origin requests (only needed when the UI runs from `flutter run`). */
   devCors: boolean;
   sessionTtlHours: number;
@@ -24,12 +26,14 @@ function env(name: string): string | undefined {
 }
 
 export function loadConfig(): Config {
-  const isLinux = process.platform === 'linux';
-  const system = (env('HORNBILL_SYSTEM') ?? (isLinux ? 'real' : 'mock')) as SystemMode;
+  const production = process.env.NODE_ENV === 'production';
+  // Only the installed service talks to the real machine by default. A developer's
+  // own computer gets the mock unless they ask otherwise (HORNBILL_SYSTEM=real),
+  // so running the API locally can never format or change real drives.
+  const system = (env('HORNBILL_SYSTEM') ?? (production && process.platform === 'linux' ? 'real' : 'mock')) as SystemMode;
   if (system !== 'mock' && system !== 'real') {
     throw new Error(`HORNBILL_SYSTEM must be "mock" or "real", got "${system}"`);
   }
-  const production = process.env.NODE_ENV === 'production';
 
   return {
     host: env('HORNBILL_HOST') ?? '0.0.0.0',
@@ -38,6 +42,10 @@ export function loadConfig(): Config {
     uiDir: env('HORNBILL_UI_DIR') ?? (production ? '/usr/share/hornbillos/ui' : ''),
     helperSocket: env('HORNBILL_HELPER_SOCKET') ?? '/run/hornbillos/helper.sock',
     system,
+    catalogDir: path.resolve(
+      env('HORNBILL_CATALOG_DIR') ??
+        (production ? '/usr/share/hornbillos/catalog' : path.join(import.meta.dirname, '../../catalog')),
+    ),
     devCors: env('HORNBILL_DEV_CORS') === '1' || !production,
     sessionTtlHours: Number(env('HORNBILL_SESSION_TTL_HOURS') ?? 24 * 7),
   };

@@ -1,0 +1,27 @@
+{
+  "id": "uptime-kuma",
+  "name": "Uptime Kuma",
+  "version": "2.5.13",
+  "summary": "Get told when a website or device stops answering.",
+  "description": "Uptime Kuma checks websites, devices and services every minute and shows how they have been doing. It can send alerts by email, Telegram, Discord, ntfy and many others.",
+  "category": "tools",
+  "icon": "monitoring",
+  "website": "https://uptime.kuma.pet",
+  "type": "docker-compose",
+  "web": {
+    "port": "port",
+    "path": "/"
+  },
+  "dataDirs": [
+    "data"
+  ],
+  "settings": [
+    {
+      "key": "port",
+      "type": "port",
+      "label": "Web page port",
+      "default": 3001
+    }
+  ],
+  "notes": "Open Uptime Kuma and create its account."
+}

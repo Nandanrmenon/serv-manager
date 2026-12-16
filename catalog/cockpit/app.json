@@ -1,0 +1,25 @@
+{
+  "id": "cockpit",
+  "name": "Cockpit",
+  "summary": "Advanced: a terminal and system tools in the browser.",
+  "description": "Cockpit is a server administration page for people who know Linux: logs, services, a terminal and software updates. You sign in with the server's Linux account, not your HornbillOS account. Changes made there can conflict with HornbillOS.",
+  "category": "tools",
+  "icon": "terminal",
+  "website": "https://cockpit-project.org",
+  "type": "apt",
+  "web": {
+    "fixedPort": 9090,
+    "scheme": "https",
+    "path": "/"
+  },
+  "settings": [],
+  "notes": "Your browser will warn about the certificate the first time; that is expected for a server on your own network.",
+  "apt": {
+    "packages": [
+      "cockpit"
+    ],
+    "services": [
+      "cockpit.socket"
+    ]
+  }
+}

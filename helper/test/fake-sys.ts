@@ -43,6 +43,15 @@ export class FakeSys implements Sys {
     return this.files.has(file) || this.dirs.has(file);
   }
 
+  async removeFile(file: string): Promise<void> {
+    this.files.delete(file);
+  }
+
+  async removeDir(dir: string): Promise<void> {
+    if ([...this.files.keys()].some((f) => f.startsWith(`${dir}/`))) throw new Error(`ENOTEMPTY ${dir}`);
+    this.dirs.delete(dir);
+  }
+
   /** Commands run, as "file arg arg" strings, for readable assertions. */
   commands(): string[] {
     return this.calls.map((c) => [c.file.split('/').pop(), ...c.args].join(' '));

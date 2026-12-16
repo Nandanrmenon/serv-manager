@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'app_models.dart';
 import 'models.dart';
 import 'storage_models.dart';
 
@@ -201,6 +202,30 @@ class ApiClient {
   Future<int> folderSize(int id) async => ((await _get('api/folders/$id/size'))['bytes'] as num).toInt();
 
   Future<void> deleteFolder(int id, String confirmName) => _delete('api/folders/$id', {'confirmName': confirmName});
+
+  // ---- apps ---------------------------------------------------------------
+
+  Future<AppsOverview> apps() async => AppsOverview.fromJson(await _get('api/apps'));
+
+  Job _job(Map<String, dynamic> json) => Job.fromJson(json['job'] as Map<String, dynamic>);
+
+  Future<Job> installApp(String id, Map<String, int> settings) async =>
+      _job(await _post('api/apps/$id/install', {'settings': settings}));
+
+  Future<Job> changeAppSettings(String id, Map<String, int> settings) async =>
+      _job(await _put('api/apps/$id/settings', {'settings': settings}));
+
+  Future<Job> updateApp(String id) async => _job(await _post('api/apps/$id/update'));
+
+  Future<Job> undoAppUpdate(String id) async => _job(await _post('api/apps/$id/undo-update'));
+
+  Future<void> setAppRunning(String id, {required bool running}) =>
+      _post('api/apps/$id/${running ? 'start' : 'stop'}');
+
+  Future<String> appLog(String id) async => (await _get('api/apps/$id/log'))['text'] as String;
+
+  Future<Job> removeApp(String id, {required bool deleteData}) async =>
+      _job((await _delete('api/apps/$id', {'deleteData': deleteData}))!);
 
   // ---- sharing ------------------------------------------------------------
 

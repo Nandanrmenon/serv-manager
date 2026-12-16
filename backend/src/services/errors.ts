@@ -27,6 +27,7 @@ export function helperErrorStatus(err: HelperError): number {
     case 'system_user':
       return 400;
     case 'not_found':
+    case 'not_installed':
       return 404;
     case 'exists':
     case 'in_use':
@@ -34,6 +35,7 @@ export function helperErrorStatus(err: HelperError): number {
     case 'busy':
     case 'not_managed':
     case 'degraded':
+    case 'invalid_state':
       return 409;
     case 'no_storage':
     case 'helper_unavailable':

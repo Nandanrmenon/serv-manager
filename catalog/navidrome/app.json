@@ -1,0 +1,35 @@
+{
+  "id": "navidrome",
+  "name": "Navidrome",
+  "version": "0.65.0",
+  "summary": "Your own music streaming, from your music folder.",
+  "description": "Navidrome plays the music in a folder in any browser, and works with many music apps for phones (anything that speaks Subsonic, such as Symfonium, play:Sub or Substreamer).",
+  "category": "media",
+  "icon": "library_music",
+  "website": "https://www.navidrome.org",
+  "type": "docker-compose",
+  "web": {
+    "port": "port",
+    "path": "/"
+  },
+  "dataDirs": [
+    "data"
+  ],
+  "settings": [
+    {
+      "key": "port",
+      "type": "port",
+      "label": "Web page port",
+      "default": 4533
+    },
+    {
+      "key": "music",
+      "type": "folder",
+      "label": "Music",
+      "description": "Navidrome can view this folder but not change it.",
+      "default": "Media",
+      "access": "view"
+    }
+  ],
+  "notes": "Open Navidrome and create its first account; that account manages Navidrome."
+}

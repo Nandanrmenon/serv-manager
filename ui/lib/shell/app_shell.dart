@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../api/stats_stream.dart';
 import '../api/storage_models.dart';
-import '../screens/coming_soon_screen.dart';
+import '../screens/apps/apps_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/folders/folders_screen.dart';
 import '../screens/settings/settings_screen.dart';
@@ -71,12 +71,7 @@ class _AppShellState extends State<AppShell> {
         onOpenFolders: () => _select(Section.folders),
         onOpenStorage: () => _select(Section.storage),
       ),
-      Section.apps => const ComingSoonScreen(
-        icon: Symbols.apps_rounded,
-        title: 'Apps',
-        message: 'Install media servers, photo backup, ad blockers and more with one click.',
-        milestone: 4,
-      ),
+      Section.apps => AppsScreen(api: api, onOpenStorage: () => _select(Section.storage)),
       Section.users => UsersScreen(api: api, me: user, onMeChanged: _meChanged),
       Section.settings => SettingsScreen(api: api, user: user),
     };

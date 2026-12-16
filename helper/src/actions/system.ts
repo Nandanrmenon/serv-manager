@@ -9,7 +9,7 @@ import { action } from './types.ts';
  * so Windows can find the server by name (NetBIOS limit).
  */
 export const HOSTNAME = /^[a-z0-9](?:[a-z0-9-]{0,13}[a-z0-9])?$/;
-const TIMEZONE = /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+){0,2}$/;
+export const TIMEZONE = /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+){0,2}$/;
 
 async function timezones(sys: Sys): Promise<string[]> {
   const { stdout } = await sys.run(BIN.timedatectl, ['list-timezones', '--no-pager']);
