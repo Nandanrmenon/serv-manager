@@ -18,24 +18,7 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 log() { printf '\033[1;33m==>\033[0m %s\n' "$*"; }
 
-log "Building backend and helper"
-(cd "$ROOT" && npm run build --silent)
-
-if [[ -z "${SKIP_UI:-}" ]]; then
-  log "Building web UI"
-  (cd "$ROOT/ui" && flutter build web --release)
-fi
-
-log "Packing"
-PKG="$STAGE/hornbillos"
-mkdir -p "$PKG/backend" "$PKG/helper" "$PKG/systemd" "$PKG/bin"
-cp -r "$ROOT/backend/dist" "$ROOT/backend/package.json" "$PKG/backend/"
-cp -r "$ROOT/helper/dist" "$ROOT/helper/package.json" "$PKG/helper/"
-cp -r "$ROOT/ui/build/web" "$PKG/ui"
-cp "$ROOT/packaging/systemd/"*.service "$ROOT/packaging/systemd/"*.timer "$PKG/systemd/"
-cp "$ROOT/packaging/bin/"* "$PKG/bin/"
-cp "$ROOT/packaging/install.sh" "$PKG/install.sh"
-tar -C "$STAGE" -czf "$STAGE/hornbillos.tar.gz" hornbillos
+"$ROOT/scripts/build-bundle.sh" "$STAGE/hornbillos.tar.gz"
 
 log "Copying to $TARGET"
 scp -q "$STAGE/hornbillos.tar.gz" "$TARGET:/tmp/hornbillos.tar.gz"

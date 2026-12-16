@@ -1,5 +1,53 @@
 # Installer ISO
 
-Ubuntu Server 24.04 autoinstall configuration and the scripts that build the
-HornbillOS ISO (milestone 5): an unattended install that boots straight into the
-browser setup wizard.
+Builds a HornbillOS installer from the Ubuntu Server 24.04 LTS ISO: boot it,
+choose the system disk, and the server comes up with the browser setup wizard.
+
+```sh
+iso/build-iso.sh            # needs xorriso, curl, Node.js 24+, Flutter
+iso/test-vm.sh              # try it in QEMU with three virtual disks
+```
+
+The ISO lands in `iso/build/hornbillos-<version>-amd64.iso` (with a `.sha256`).
+The Ubuntu ISO is downloaded once to `iso/build/cache/` and checked against
+Ubuntu's published checksums on every build.
+
+## What the installer does
+
+1. The boot menu starts **Install HornbillOS** after 10 seconds. (Ubuntu's
+   plain installer is still in the menu.)
+2. Everything is answered automatically except **Storage**: you choose the
+   disk for the system, and confirm that it is erased. The installer never
+   picks a disk by itself, so it cannot wipe a drive that holds data. Choose
+   the small system disk; the data drives are set up later in the browser.
+   The server is named `hornbill` (reachable as `hornbill.local`; it can be
+   renamed in the setup wizard). No Linux account is created here.
+3. After the reboot, `hornbillos-firstboot` installs HornbillOS from the bundle
+   on the ISO (`packaging/install.sh`). It needs the internet for Ubuntu
+   packages and Node.js, and keeps retrying every 30 seconds until it has it.
+   The console's login screen says when it is done and which address to open.
+4. In the browser, the first account you create is the **server owner**: it is
+   also the server's Linux login (console and SSH, with `sudo`), with the same
+   password. Changing that password in HornbillOS changes it for the login too.
+   The owner cannot be removed or turned off from the web interface.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `build-iso.sh` | Downloads and verifies Ubuntu, builds the bundle, repacks the ISO with xorriso |
+| `autoinstall/user-data` | Ubuntu autoinstall answers (`interactive-sections: storage`; no user created) |
+| `firstboot/` | The first-boot service that installs HornbillOS |
+| `test-vm.sh` | QEMU test VM: a 32 GB system disk and two 16 GB data disks, all image files |
+
+## Safety
+
+- `build-iso.sh` runs as your user and refuses root. It only writes inside
+  `iso/build/`: no mounting, no loop devices, no writing to drives.
+- `test-vm.sh` only gives the VM disk image files from `iso/build/vm/`. Your
+  computer's own drives are never visible inside the VM.
+- Writing the ISO to a USB stick is deliberately not automated. Use Ventoy or
+  your desktop's image writer, and check the target device twice.
+
+In the test VM, HornbillOS is at http://localhost:8080 and, once you have
+created the first account there, SSH at `ssh -p 2222 <that user>@localhost`. `iso/test-vm.sh reset` deletes the VM.

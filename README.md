@@ -30,8 +30,8 @@ users only ever see "drives" and "folders".
 | `ui/` | Flutter web app built with the [hornbill](https://pub.dev/packages/hornbill) components |
 | `packaging/` | systemd units and `install.sh` |
 | `scripts/` | Developer scripts (deploy to a test VM) |
-| `catalog/` | App Store definitions (milestone 4) |
-| `iso/` | Installer ISO build (milestone 5) |
+| `catalog/` | App Store: one folder per app, `app.json` + `compose.yml` (see its README) |
+| `iso/` | Installer ISO build and a QEMU test VM (see its README) |
 
 ## Developing
 
@@ -42,9 +42,11 @@ npm install                 # once, at the repo root
 npm run dev                 # API on http://localhost:8080 with sample data
 ```
 
-On Windows and macOS the API runs in **mock mode**: a fake server with sample
-drives and live-looking stats, so the UI can be built without Linux. In a second
-terminal:
+During development the API always runs in **mock mode**: a fake server with
+sample drives, apps and live-looking stats. It never touches the computer it
+runs on, Linux included. Only the installed service (`NODE_ENV=production`) talks
+to the real machine; `npm run dev:real` forces it, and is only meant for a test
+VM. In a second terminal:
 
 ```sh
 cd ui
@@ -55,13 +57,18 @@ Checks:
 
 ```sh
 npm run typecheck && npm test          # backend + helper
+node scripts/check-catalog.mjs         # every app image pinned and still available
 cd ui && flutter analyze && flutter test
 ```
 
 ### Trying it on a real server
 
-Use an Ubuntu Server 24.04 VM (not WSL). Give it **three virtual disks**: one for
-the system and two empty ones for storage. Then from this repo:
+The easiest way is the installer ISO in a QEMU VM: `iso/build-iso.sh`, then
+`iso/test-vm.sh` (see [iso/README.md](iso/README.md)).
+
+To update a running test server with a new build, use an Ubuntu Server 24.04 VM
+(not WSL) with **three virtual disks**: one for the system and two empty ones
+for storage. Then from this repo:
 
 ```sh
 scripts/deploy-vm.sh you@<vm-ip>
@@ -80,5 +87,8 @@ Settings live in `/etc/hornbillos/hornbillos.env`. State is in `/var/lib/hornbil
    combined for space), default and personal folders, members and administrators. *(done)*
 3. **Network sharing:** SMB for Windows, Mac and phones, found automatically on the
    network; optional guest access, a 30-day "Recently deleted", Time Machine. *(done)*
-4. App Store: Docker Compose apps and curated apt packages.
-5. Installer ISO: unattended Ubuntu install that boots into the setup wizard.
+4. **App Store:** Docker Compose apps and curated apt packages, with pinned
+   versions, updates only when an administrator chooses, and automatic undo if
+   an update does not start. *(done)*
+5. **Installer ISO:** Ubuntu install that asks only for the system disk and an
+   account, then boots into the setup wizard. *(first version; being tested)*

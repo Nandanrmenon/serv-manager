@@ -1,0 +1,49 @@
+#cloud-config
+# Ubuntu Server autoinstall for HornbillOS.
+# https://canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html
+autoinstall:
+  version: 1
+
+  # Everything is answered here except one screen that must stay a person's choice:
+  #   storage: which disk to erase for the system. Never chosen automatically,
+  #            so the installer cannot wipe a disk that holds someone's data.
+  # There is no account screen: the first administrator, created in the browser
+  # afterwards, is also the server's login (console, SSH, sudo).
+  interactive-sections:
+    - storage
+
+  locale: en_US.UTF-8
+  keyboard:
+    layout: us
+  timezone: UTC
+  source:
+    id: ubuntu-server
+  # Suggested layout on the storage screen: the whole chosen disk, no LVM.
+  storage:
+    layout:
+      name: direct
+  # Instead of an identity section: name the server, and create no Linux user.
+  # (cloud-init on the installed system applies this at first boot.)
+  user-data:
+    hostname: hornbill
+    preserve_hostname: false
+    users: []
+    ssh_pwauth: true
+  ssh:
+    install-server: true
+    allow-pw: true
+  # Security updates from Ubuntu install by themselves; apps do not (see the App Store).
+  updates: security
+  shutdown: reboot
+
+  late-commands:
+    # HornbillOS itself is installed on first boot, with the network up (see hornbillos-firstboot).
+    - mkdir -p /target/var/lib/hornbillos-install
+    - cp /cdrom/hornbillos/hornbillos.tar.gz /target/var/lib/hornbillos-install/
+    - install -m 0755 /cdrom/hornbillos/hornbillos-firstboot /target/usr/local/sbin/hornbillos-firstboot
+    - install -m 0644 /cdrom/hornbillos/hornbillos-firstboot.service /target/etc/systemd/system/
+    - mkdir -p /target/etc/issue.d
+    - install -m 0644 /cdrom/hornbillos/installing.issue /target/etc/issue.d/hornbillos.issue
+    - curtin in-target --target=/target -- systemctl enable hornbillos-firstboot.service
+    - echo hornbill > /target/etc/hostname
+    - "if grep -q '^127.0.1.1' /target/etc/hosts; then sed -i 's/^127\\.0\\.1\\.1.*/127.0.1.1 hornbill/' /target/etc/hosts; else echo '127.0.1.1 hornbill' >> /target/etc/hosts; fi"

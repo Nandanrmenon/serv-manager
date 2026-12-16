@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Runs once, on the first boot after the HornbillOS installer: installs
+# HornbillOS from the bundle the installer left behind, then removes itself.
+# Retried by systemd until it succeeds (it needs the internet for packages).
+set -euo pipefail
+
+BUNDLE=/var/lib/hornbillos-install/hornbillos.tar.gz
+WORK=/var/lib/hornbillos-install/unpacked
+ISSUE=/etc/issue.d/hornbillos.issue
+
+echo "HornbillOS: finishing installation (this needs the internet and takes a few minutes)"
+rm -rf "$WORK"
+mkdir -p "$WORK"
+tar -C "$WORK" -xzf "$BUNDLE"
+bash "$WORK/hornbillos/install.sh"
+
+# Done: say where to go on the console's login screen (\4 = this server's address).
+cat >"$ISSUE" <<'ISSUE'
+
+  HornbillOS is ready.
+  On a computer or phone on the same network, open:
+
+      http://\n.local      or      http://\4
+
+  The first account you create there is also the login for this
+  console and for SSH (with sudo).
+
+ISSUE
+agetty --reload 2>/dev/null || true
+
+systemctl disable hornbillos-firstboot.service
+rm -rf /var/lib/hornbillos-install
+echo "HornbillOS: installed"
