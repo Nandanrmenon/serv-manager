@@ -53,6 +53,12 @@ cd ui
 flutter run -d chrome --dart-define=API_URL=http://localhost:8080
 ```
 
+Browser windows at least 900 × 560 get the desktop (`ui/lib/desktop/`):
+windows, taskbar, launcher and widgets, with each account's layout saved on the
+server. Smaller screens get the page layout (`ui/lib/shell/`). The same screens
+(`ui/lib/screens/`) are used by both; open their dialogs with
+`useRootNavigator: false` so they stay inside their window.
+
 Checks:
 
 ```sh
@@ -93,7 +99,7 @@ Settings live in `/etc/hornbillos/hornbillos.env`. State is in `/var/lib/hornbil
 5. **Installer ISO:** Ubuntu install that asks only for the system disk and an
    account, then boots into the setup wizard. *(first version; being tested)* Still to do:
    a full test run, and a first boot that works without the internet.
-6. **Desktop interface:** the web UI becomes a desktop built from hornbill components:
+6. **Desktop interface:** *(first version, in mock mode)* the web UI becomes a desktop built from hornbill components:
    icons, windows you can move, resize, minimize and maximize, a taskbar along the
    bottom with a launcher, open windows and a tray, and widgets in place of the
    dashboard. Installed apps open in a window, or in a browser tab when they refuse

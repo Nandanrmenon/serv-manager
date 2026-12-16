@@ -9,6 +9,7 @@
   "website": "https://jellyfin.org",
   "type": "docker-compose",
   "web": {
+    "embed": true,
     "port": "port",
     "path": "/"
   },

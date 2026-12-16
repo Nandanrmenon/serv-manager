@@ -14,10 +14,16 @@ import 'app_icon.dart';
 
 /// Apps: the ones installed on this server, and the App Store to add more.
 class AppsScreen extends StatefulWidget {
-  const AppsScreen({super.key, required this.api, required this.onOpenStorage});
+  const AppsScreen({super.key, required this.api, required this.onOpenStorage, this.onOpenApp, this.onChanged});
 
   final ApiClient api;
   final VoidCallback onOpenStorage;
+
+  /// Opens an installed app's page (the desktop opens it in a window). Without it, a browser tab.
+  final ValueChanged<StoreApp>? onOpenApp;
+
+  /// An app was installed, removed or changed.
+  final VoidCallback? onChanged;
 
   @override
   State<AppsScreen> createState() => _AppsScreenState();
@@ -66,13 +72,14 @@ class _AppsScreenState extends State<AppsScreen> {
     final app = _jobApp;
     final install = _jobIsInstall;
     await _load();
+    widget.onChanged?.call();
     if (!mounted) return;
     if (job.status == JobStatus.succeeded) {
       setState(() => _job = null);
       showSuccess(context, '${job.title}: done');
       if (install && app != null) {
         final installed = _overview?.apps.where((a) => a.id == app.id).firstOrNull;
-        if (installed != null) await showHDialog<void>(context, builder: (_) => InstalledDialog(app: installed, onOpen: _open));
+        if (installed != null) await showHDialog<void>(context, useRootNavigator: false, builder: (_) => InstalledDialog(app: installed, onOpen: _open));
       }
     }
     // A failed job stays on screen with its message until the next action.
@@ -81,13 +88,14 @@ class _AppsScreenState extends State<AppsScreen> {
   bool get _busy => _job?.running ?? false;
 
   void _open(StoreApp app) {
+    if (widget.onOpenApp != null) return widget.onOpenApp!(app);
     final uri = app.webUri(Uri.base);
     if (uri != null) web.window.open(uri.toString(), '_blank');
   }
 
   Future<void> _install(StoreApp app) async {
     final job = await showHDialog<Job>(
-      context,
+      context, useRootNavigator: false,
       builder: (_) => AppSettingsDialog(api: widget.api, app: app, folders: _folders),
     );
     if (job != null && mounted) _follow(app, job, install: true);
@@ -95,7 +103,7 @@ class _AppsScreenState extends State<AppsScreen> {
 
   Future<void> _settings(StoreApp app) async {
     final job = await showHDialog<Job>(
-      context,
+      context, useRootNavigator: false,
       builder: (_) => AppSettingsDialog(api: widget.api, app: app, folders: _folders),
     );
     if (job != null && mounted) _follow(app, job);
@@ -150,7 +158,7 @@ class _AppsScreenState extends State<AppsScreen> {
   }
 
   Future<void> _log(StoreApp app) =>
-      showHDialog<void>(context, builder: (_) => AppLogDialog(api: widget.api, app: app));
+      showHDialog<void>(context, useRootNavigator: false, builder: (_) => AppLogDialog(api: widget.api, app: app));
 
   @override
   Widget build(BuildContext context) {
@@ -470,7 +478,7 @@ class _StoreGrid extends StatelessWidget {
                             size: HButtonSize.sm,
                             variant: HButtonVariant.flat,
                             color: HButtonColor.defaultColor,
-                            onPressed: () => showHDialog<void>(context, builder: (_) => AboutAppDialog(app: app)),
+                            onPressed: () => showHDialog<void>(context, useRootNavigator: false, builder: (_) => AboutAppDialog(app: app)),
                           ),
                         ],
                       ),

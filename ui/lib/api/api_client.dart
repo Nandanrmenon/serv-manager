@@ -51,11 +51,7 @@ class ApiClient {
     if (token != null) 'authorization': 'Bearer $token',
   };
 
-  Future<dynamic> _send(
-    String method,
-    String path, {
-    Map<String, dynamic>? body,
-  }) async {
+  Future<dynamic> _send(String method, String path, {Map<String, dynamic>? body}) async {
     final request = http.Request(method, _uri(path))..headers.addAll(_headers);
     if (body != null) {
       request.headers['content-type'] = 'application/json';
@@ -64,9 +60,7 @@ class ApiClient {
 
     final http.Response response;
     try {
-      response = await http.Response.fromStream(
-        await _http.send(request).timeout(const Duration(seconds: 30)),
-      );
+      response = await http.Response.fromStream(await _http.send(request).timeout(const Duration(seconds: 30)));
     } on TimeoutException {
       throw ApiException(0, 'timeout', 'The server took too long to answer.');
     } catch (_) {
@@ -86,8 +80,7 @@ class ApiClient {
     throw exception;
   }
 
-  Future<Map<String, dynamic>> _get(String path) async =>
-      await _send('GET', path) as Map<String, dynamic>;
+  Future<Map<String, dynamic>> _get(String path) async => await _send('GET', path) as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> _post(String path, [Map<String, dynamic> body = const {}]) async =>
       (await _send('POST', path, body: body) as Map<String, dynamic>?) ?? const {};
@@ -110,16 +103,11 @@ class ApiClient {
     required String displayName,
     required String password,
   }) async => Session.fromJson(
-    await _post('api/setup/admin', {
-      'username': username,
-      'displayName': displayName,
-      'password': password,
-    }),
+    await _post('api/setup/admin', {'username': username, 'displayName': displayName, 'password': password}),
   );
 
-  Future<Session> login(String username, String password) async => Session.fromJson(
-    await _post('api/auth/login', {'username': username, 'password': password}),
-  );
+  Future<Session> login(String username, String password) async =>
+      Session.fromJson(await _post('api/auth/login', {'username': username, 'password': password}));
 
   Future<void> logout() => _send('POST', 'api/auth/logout');
 
@@ -134,11 +122,9 @@ class ApiClient {
 
   // ---- system -------------------------------------------------------------
 
-  Future<SystemInfo> systemInfo() async =>
-      SystemInfo.fromJson(await _get('api/system/info'));
+  Future<SystemInfo> systemInfo() async => SystemInfo.fromJson(await _get('api/system/info'));
 
-  Future<SystemStats> systemStats() async =>
-      SystemStats.fromJson(await _get('api/system/stats'));
+  Future<SystemStats> systemStats() async => SystemStats.fromJson(await _get('api/system/stats'));
 
   // ---- storage ------------------------------------------------------------
 
@@ -150,19 +136,21 @@ class ApiClient {
     StorageLayout layout = StorageLayout.mirror,
   }) async => Job.fromJson(
     (await _post('api/storage/setup', {
-      'devices': devices,
-      'layout': layout.name,
-      if (confirmErase) 'confirmErase': 'ERASE',
-    }))['job'] as Map<String, dynamic>,
+          'devices': devices,
+          'layout': layout.name,
+          if (confirmErase) 'confirmErase': 'ERASE',
+        }))['job']
+        as Map<String, dynamic>,
   );
 
   Future<Job> addDisk(String device, {bool confirmErase = false, StorageLayout layout = StorageLayout.mirror}) async =>
       Job.fromJson(
         (await _post('api/storage/disks', {
-          'device': device,
-          'layout': layout.name,
-          if (confirmErase) 'confirmErase': 'ERASE',
-        }))['job'] as Map<String, dynamic>,
+              'device': device,
+              'layout': layout.name,
+              if (confirmErase) 'confirmErase': 'ERASE',
+            }))['job']
+            as Map<String, dynamic>,
       );
 
   Future<Job> job(String id) async => Job.fromJson((await _get('api/jobs/$id'))['job'] as Map<String, dynamic>);
@@ -178,7 +166,10 @@ class ApiClient {
   }
 
   Future<Folder> createFolder(String name, List<AccessEntry> access) async => Folder.fromJson(
-    (await _post('api/folders', {'name': name, 'access': [for (final a in access) a.toJson()]}))['folder']
+    (await _post('api/folders', {
+          'name': name,
+          'access': [for (final a in access) a.toJson()],
+        }))['folder']
         as Map<String, dynamic>,
   );
 
@@ -191,17 +182,28 @@ class ApiClient {
     bool? timeMachine,
   }) async => Folder.fromJson(
     (await _patch('api/folders/$id', {
-      'name': ?name,
-      if (access != null) 'access': [for (final a in access) a.toJson()],
-      'network': ?network,
-      'guest': ?guest,
-      'timeMachine': ?timeMachine,
-    }))['folder'] as Map<String, dynamic>,
+          'name': ?name,
+          if (access != null) 'access': [for (final a in access) a.toJson()],
+          'network': ?network,
+          'guest': ?guest,
+          'timeMachine': ?timeMachine,
+        }))['folder']
+        as Map<String, dynamic>,
   );
 
   Future<int> folderSize(int id) async => ((await _get('api/folders/$id/size'))['bytes'] as num).toInt();
 
   Future<void> deleteFolder(int id, String confirmName) => _delete('api/folders/$id', {'confirmName': confirmName});
+
+  // ---- preferences ----------------------------------------------------------
+
+  /// One of this account's saved preferences ("desktop" or "appearance"), or null before it was first saved.
+  Future<Map<String, dynamic>?> prefs(String key) async =>
+      (await _get('api/me/prefs/$key'))['value'] as Map<String, dynamic>?;
+
+  Future<void> savePrefs(String key, Map<String, dynamic> value) async {
+    await _send('PUT', 'api/me/prefs/$key', body: value);
+  }
 
   // ---- apps ---------------------------------------------------------------
 
@@ -219,8 +221,7 @@ class ApiClient {
 
   Future<Job> undoAppUpdate(String id) async => _job(await _post('api/apps/$id/undo-update'));
 
-  Future<void> setAppRunning(String id, {required bool running}) =>
-      _post('api/apps/$id/${running ? 'start' : 'stop'}');
+  Future<void> setAppRunning(String id, {required bool running}) => _post('api/apps/$id/${running ? 'start' : 'stop'}');
 
   Future<String> appLog(String id) async => (await _get('api/apps/$id/log'))['text'] as String;
 
@@ -240,9 +241,8 @@ class ApiClient {
 
   // ---- users --------------------------------------------------------------
 
-  Future<List<UserSummary>> users() async => ((await _get('api/users'))['users'] as List)
-      .map((u) => UserSummary.fromJson(u as Map<String, dynamic>))
-      .toList();
+  Future<List<UserSummary>> users() async =>
+      ((await _get('api/users'))['users'] as List).map((u) => UserSummary.fromJson(u as Map<String, dynamic>)).toList();
 
   Future<UserSummary> createUser({
     required String username,
@@ -252,23 +252,25 @@ class ApiClient {
     required Map<int, AccessLevel> access,
   }) async => UserSummary.fromJson(
     (await _post('api/users', {
-      'username': username,
-      'displayName': displayName,
-      'password': password,
-      'isAdmin': isAdmin,
-      'access': [
-        for (final e in access.entries) {'folderId': e.key, 'level': e.value.name},
-      ],
-    }))['user'] as Map<String, dynamic>,
+          'username': username,
+          'displayName': displayName,
+          'password': password,
+          'isAdmin': isAdmin,
+          'access': [
+            for (final e in access.entries) {'folderId': e.key, 'level': e.value.name},
+          ],
+        }))['user']
+        as Map<String, dynamic>,
   );
 
   Future<UserSummary> updateUser(int id, {String? displayName, bool? isAdmin, bool? disabled}) async =>
       UserSummary.fromJson(
         (await _patch('api/users/$id', {
-          'displayName': ?displayName,
-          'isAdmin': ?isAdmin,
-          'disabled': ?disabled,
-        }))['user'] as Map<String, dynamic>,
+              'displayName': ?displayName,
+              'isAdmin': ?isAdmin,
+              'disabled': ?disabled,
+            }))['user']
+            as Map<String, dynamic>,
       );
 
   Future<void> resetPassword(int id, String password) => _post('api/users/$id/password', {'password': password});
@@ -282,8 +284,11 @@ class ApiClient {
   Future<ServerSettings> settings() async =>
       ServerSettings.fromJson((await _get('api/settings'))['settings'] as Map<String, dynamic>);
 
-  Future<List<String>> timezones() async =>
-      ((await _get('api/settings/timezones'))['timezones'] as List).cast<String>();
+  /// Every time zone, or with [search] the server's best matches (at most 50).
+  Future<List<String>> timezones({String? search}) async {
+    final query = search == null || search.trim().isEmpty ? '' : '?q=${Uri.encodeQueryComponent(search.trim())}';
+    return ((await _get('api/settings/timezones$query'))['timezones'] as List).cast<String>();
+  }
 
   Future<ServerSettings> updateSettings({String? hostname, String? timezone}) async => ServerSettings.fromJson(
     (await _put('api/settings', {'hostname': ?hostname, 'timezone': ?timezone}))['settings'] as Map<String, dynamic>,

@@ -108,6 +108,16 @@ const migrations: string[] = [
   `
   ALTER TABLE users ADD COLUMN owner INTEGER NOT NULL DEFAULT 0;
   `,
+
+  // 6: per-account preferences (desktop layout, appearance)
+  `
+  CREATE TABLE user_prefs (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key     TEXT NOT NULL,
+    value   TEXT NOT NULL,
+    PRIMARY KEY (user_id, key)
+  );
+  `,
 ];
 
 /** Small helpers for the settings table. */

@@ -37,7 +37,7 @@ Future<bool> confirm(
   bool danger = false,
 }) async {
   final result = await showHDialog<bool>(
-    context,
+    context, useRootNavigator: false,
     builder: (context) => HDialog(
       title: Text(title),
       content: [Text(message)],
@@ -69,7 +69,7 @@ Future<bool> confirmByTyping(
   required String confirmLabel,
 }) async {
   final result = await showHDialog<bool>(
-    context,
+    context, useRootNavigator: false,
     builder: (context) => _TypedConfirm(title: title, message: message, word: word, confirmLabel: confirmLabel),
   );
   return result ?? false;

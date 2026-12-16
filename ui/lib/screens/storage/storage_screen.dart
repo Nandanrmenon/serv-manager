@@ -89,7 +89,7 @@ class _StorageScreenState extends State<StorageScreen> {
     // A mirrored pool stays mirrored; otherwise ask what the new drive is for.
     final layout = pool.mirrored
         ? StorageLayout.mirror
-        : await showHDialog<StorageLayout>(context, builder: (_) => _AddDiskDialog(pool: pool, disk: disk));
+        : await showHDialog<StorageLayout>(context, useRootNavigator: false, builder: (_) => _AddDiskDialog(pool: pool, disk: disk));
     if (layout == null || !mounted) return;
     if (pool.mirrored) {
       final ok = await confirm(

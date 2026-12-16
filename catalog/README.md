@@ -18,7 +18,10 @@ only from there, so the API can choose an app and its settings, never what runs.
   "icon": "movie",                      // a name the UI knows (see ui/lib/screens/apps/app_icon.dart)
   "website": "https://jellyfin.org",
   "type": "docker-compose",             // or "apt"
-  "web": { "port": "port", "path": "/" },  // where "Open" goes; or { "fixedPort": 9090, "scheme": "https" }
+  "web": { "port": "port", "path": "/", "embed": true },  // where "Open" goes; or { "fixedPort": 9090, "scheme": "https" }
+                                        // embed: opens inside a desktop window. Only set it after checking
+                                        // the app allows being framed (no X-Frame-Options / frame-ancestors
+                                        // block) and signing in works there; otherwise it opens in a browser tab.
   "fixedPorts": [22000],                // other ports the app always uses (checked for conflicts)
   "dataDirs": ["config", "cache"],      // created inside the app's data folder before the first start
   "settings": [

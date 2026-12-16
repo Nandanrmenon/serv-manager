@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:hornbill/hornbill.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,11 +10,12 @@ import '../../api/storage_models.dart';
 import '../../util/timezone.dart';
 import '../../widgets/feedback.dart';
 import '../../widgets/section_card.dart';
+import 'appearance_card.dart';
 
 final _hostnamePattern = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,13}[a-z0-9])?$');
 
-/// Settings: server name and time zone (administrators), your password (everyone),
-/// and recent activity (administrators).
+/// Settings: server name and time zone (administrators), appearance and your
+/// password (everyone), and recent activity (administrators).
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.api, required this.user});
 
@@ -31,6 +34,7 @@ class SettingsScreen extends StatelessWidget {
           spacing: 16,
           children: [
             if (user.isAdmin) _ServerCard(api: api),
+            const AppearanceCard(),
             _PasswordCard(api: api),
             if (user.isAdmin) _ActivityCard(api: api),
           ],
@@ -52,8 +56,15 @@ class _ServerCard extends StatefulWidget {
 class _ServerCardState extends State<_ServerCard> {
   final _name = TextEditingController();
   ServerSettings? _saved;
-  List<String> _zones = const [];
   String? _zone;
+
+  // Time zones come from the server as you type; the card does not wait for them.
+  List<String> _allZones = const [];
+  List<String> _zones = const [];
+  bool _searching = false;
+  Object? _zoneError;
+  Timer? _searchDelay;
+  int _searchId = 0;
   String? _nameError;
   Object? _error;
   bool _saving = false;
@@ -67,23 +78,71 @@ class _ServerCardState extends State<_ServerCard> {
   @override
   void dispose() {
     _name.dispose();
+    _searchDelay?.cancel();
     super.dispose();
   }
 
   Future<void> _load() async {
     try {
-      final results = await Future.wait([widget.api.settings(), widget.api.timezones()]);
+      final settings = await widget.api.settings();
       if (!mounted) return;
-      final settings = results[0] as ServerSettings;
       setState(() {
         _saved = settings;
-        _zones = results[1] as List<String>;
         _zone = settings.timezone;
         _name.text = settings.hostname;
       });
+      _searchZones('');
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
+  }
+
+  /// Asks the server for zones matching [query]; an empty query lists them all.
+  /// Answers to older searches are dropped.
+  Future<void> _searchZones(String query) async {
+    final id = ++_searchId;
+    setState(() {
+      _searching = true;
+      _zoneError = null;
+    });
+    try {
+      final zones = query.trim().isEmpty && _allZones.isNotEmpty
+          ? _allZones
+          : await widget.api.timezones(search: query);
+      if (mounted && id == _searchId) {
+        setState(() {
+          _zones = zones;
+          if (query.trim().isEmpty) _allZones = zones;
+        });
+      }
+    } catch (e) {
+      if (mounted && id == _searchId) setState(() => _zoneError = e);
+    } finally {
+      if (mounted && id == _searchId) setState(() => _searching = false);
+    }
+  }
+
+  /// Back to the whole list (kept from the first load) once a search is done.
+  void _endZoneSearch() {
+    _searchDelay?.cancel();
+    if (!identical(_zones, _allZones) && _allZones.isNotEmpty) {
+      _searchId++;
+      setState(() {
+        _zones = _allZones;
+        _searching = false;
+      });
+    }
+  }
+
+  void _onZoneTyped(String query) {
+    _searchDelay?.cancel();
+    _searchDelay = Timer(const Duration(milliseconds: 250), () => _searchZones(query));
+  }
+
+  /// Matches the server's search, so the list narrows at once while it answers.
+  static bool _zoneMatches(HSelectItem<String> item, String query) {
+    final name = item.value.toLowerCase().replaceAll(RegExp('[_/]+'), ' ');
+    return query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).every(name.contains);
   }
 
   bool get _changed =>
@@ -139,13 +198,33 @@ class _ServerCardState extends State<_ServerCard> {
                   maxLength: 15,
                   onChanged: (_) => setState(() {}),
                 ),
-                HComboBox<String>(
-                  label: 'Time zone',
-                  description: 'Used for schedules and file times.',
-                  items: [for (final z in _zones) HSelectItem(value: z, label: timezoneLabel(z))],
-                  value: _zone,
-                  isClearable: false,
-                  onChanged: (z) => setState(() => _zone = z ?? _zone),
+                Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onFocusChange: (focused) => focused ? null : _endZoneSearch(),
+                  child: HComboBox<String>(
+                    label: 'Time zone',
+                    description: 'Used for schedules and file times.',
+                    items: [
+                      // The chosen zone stays in the list so its name shows while searching.
+                      if (_zone != null && !_zones.contains(_zone))
+                        HSelectItem(value: _zone!, label: timezoneLabel(_zone!)),
+                      for (final z in _zones) HSelectItem(value: z, label: timezoneLabel(z)),
+                    ],
+                    value: _zone,
+                    isClearable: false,
+                    filter: _zoneMatches,
+                    onInputChanged: _onZoneTyped,
+                    emptyText: _searching
+                        ? 'Searching…'
+                        : _zoneError != null
+                        ? 'Could not load time zones'
+                        : 'No time zone matches',
+                    onChanged: (z) {
+                      setState(() => _zone = z ?? _zone);
+                      _endZoneSearch();
+                    },
+                  ),
                 ),
                 Align(
                   alignment: Alignment.centerRight,
@@ -252,7 +331,11 @@ class _PasswordCardState extends State<_PasswordCard> {
             ),
             Align(
               alignment: Alignment.centerRight,
-              child: HButton(label: const Text('Change password'), isLoading: _saving, onPressed: _saving ? null : _save),
+              child: HButton(
+                label: const Text('Change password'),
+                isLoading: _saving,
+                onPressed: _saving ? null : _save,
+              ),
             ),
           ],
         ),
@@ -297,7 +380,11 @@ class _ActivityCardState extends State<_ActivityCard> {
         future: _entries,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return HStatusCard(status: HStatus.error, fullWidth: true, child: Text('Could not load: ${snapshot.error}'));
+            return HStatusCard(
+              status: HStatus.error,
+              fullWidth: true,
+              child: Text('Could not load: ${snapshot.error}'),
+            );
           }
           final entries = snapshot.data;
           if (entries == null) return const Center(child: HSpinner());

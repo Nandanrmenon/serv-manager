@@ -6,7 +6,15 @@ export async function settingsRoutes(app: FastifyInstance, ctx: AppContext): Pro
 
   app.get('/api/settings', admin, async () => ({ settings: await ctx.settings.get() }));
 
-  app.get('/api/settings/timezones', admin, async () => ({ timezones: await ctx.settings.timezones() }));
+  // Every zone, or with ?q= the best matches for a search ("new york", "kolkata").
+  app.get<{ Querystring: { q?: string } }>(
+    '/api/settings/timezones',
+    { ...admin, schema: { querystring: { type: 'object', properties: { q: { type: 'string', maxLength: 64 } } } } },
+    async (req) => {
+      const zones = await ctx.settings.timezones();
+      return { timezones: req.query.q?.trim() ? searchTimezones(zones, req.query.q) : zones };
+    },
+  );
 
   app.put<{ Body: { hostname?: string; timezone?: string } }>(
     '/api/settings',
@@ -45,4 +53,23 @@ export async function settingsRoutes(app: FastifyInstance, ctx: AppContext): Pro
     },
     async (request) => ({ entries: ctx.activity.list(request.query.limit ?? 100) }),
   );
+}
+
+const words = (s: string) => s.toLowerCase().replace(/[_/]+/g, ' ').split(/\s+/).filter(Boolean);
+
+/** Zones whose name holds every word of the query; city matches first. At most 50. */
+export function searchTimezones(zones: string[], query: string): string[] {
+  const q = words(query);
+  if (q.length === 0) return zones;
+  const scored: { zone: string; rank: number }[] = [];
+  for (const zone of zones) {
+    const name = words(zone).join(' ');
+    if (!q.every((w) => name.includes(w))) continue;
+    const city = words(zone.split('/').at(-1)!).join(' ');
+    const joined = q.join(' ');
+    const rank = city === joined ? 0 : city.startsWith(joined) ? 1 : city.includes(joined) ? 2 : 3;
+    scored.push({ zone, rank });
+  }
+  scored.sort((a, b) => a.rank - b.rank || a.zone.localeCompare(b.zone));
+  return scored.slice(0, 50).map((s) => s.zone);
 }

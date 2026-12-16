@@ -32,7 +32,8 @@ export interface CatalogApp {
   website: string | null;
   type: 'docker-compose' | 'apt';
   /** Where the app's own page is: a port setting, or a fixed port. */
-  web: { portSetting: string | null; fixedPort: number | null; scheme: 'http' | 'https'; path: string } | null;
+  /** embed: the app's page works inside a desktop window (it allows being framed); otherwise it opens in a browser tab. */
+  web: { portSetting: string | null; fixedPort: number | null; scheme: 'http' | 'https'; path: string; embed: boolean } | null;
   fixedPorts: number[];
   settings: SettingSpec[];
   /** Shown after installing. */
@@ -89,6 +90,7 @@ export function parseCatalogApp(id: string, raw: unknown): CatalogApp {
         fixedPort: Number.isInteger(webRaw.fixedPort) ? (webRaw.fixedPort as number) : null,
         scheme: webRaw.scheme === 'https' ? ('https' as const) : ('http' as const),
         path: typeof webRaw.path === 'string' ? webRaw.path : '/',
+        embed: webRaw.embed === true,
       }
     : null;
   if (web?.portSetting && !settings.some((s) => s.key === web.portSetting && s.type === 'port')) {

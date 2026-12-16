@@ -15,6 +15,9 @@ const _icons = <String, IconData>{
   'hard_drive': Symbols.hard_drive_rounded,
 };
 
+/// The glyph for a catalog icon name.
+IconData appIconData(String name) => _icons[name] ?? Symbols.apps_rounded;
+
 /// An app's icon on a soft rounded tile.
 class AppIcon extends StatelessWidget {
   const AppIcon({super.key, required this.icon, this.size = 44});
@@ -29,7 +32,7 @@ class AppIcon extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(color: colors.primary.soft, borderRadius: BorderRadius.circular(size / 4)),
-      child: Icon(_icons[icon] ?? Symbols.apps_rounded, size: size * 0.55, color: colors.primary.onSoft),
+      child: Icon(appIconData(icon), size: size * 0.55, color: colors.primary.onSoft),
     );
   }
 }

@@ -10,6 +10,7 @@ import { authRoutes } from './api/auth.ts';
 import type { AppContext } from './api/context.ts';
 import { folderRoutes } from './api/folders.ts';
 import { settingsRoutes } from './api/settings.ts';
+import { prefsRoutes } from './api/prefs.ts';
 import { sharingRoutes } from './api/sharing.ts';
 import { storageRoutes } from './api/storage.ts';
 import { systemRoutes } from './api/system.ts';
@@ -140,6 +141,7 @@ export async function buildServer(
   await folderRoutes(app, ctx);
   await userRoutes(app, ctx);
   await settingsRoutes(app, ctx);
+  await prefsRoutes(app, ctx);
   await sharingRoutes(app, ctx);
   await appRoutes(app, ctx);
 

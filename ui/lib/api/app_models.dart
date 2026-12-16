@@ -100,6 +100,7 @@ class StoreApp {
     required this.isDocker,
     required this.webScheme,
     required this.webPath,
+    this.webEmbed = false,
     required this.settings,
     required this.notes,
     required this.updateNotes,
@@ -118,6 +119,9 @@ class StoreApp {
   final bool isDocker;
   final String? webScheme;
   final String webPath;
+
+  /// The app's page works inside a desktop window; otherwise it opens in a browser tab.
+  final bool webEmbed;
   final List<AppSetting> settings;
   final String? notes;
   final String? updateNotes;
@@ -147,6 +151,7 @@ class StoreApp {
       isDocker: json['type'] == 'docker-compose',
       webScheme: web?['scheme'] as String?,
       webPath: web?['path'] as String? ?? '/',
+      webEmbed: web?['embed'] as bool? ?? false,
       settings: [for (final s in json['settings'] as List) AppSetting.fromJson(s as Map<String, dynamic>)],
       notes: json['notes'] as String?,
       updateNotes: json['updateNotes'] as String?,

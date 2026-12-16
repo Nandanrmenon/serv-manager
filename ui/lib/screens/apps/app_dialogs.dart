@@ -179,7 +179,7 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
 Future<bool> confirmUpdate(BuildContext context, StoreApp app) async {
   final from = app.installed?.version ?? 'the installed version';
   final result = await showHDialog<bool>(
-    context,
+    context, useRootNavigator: false,
     builder: (context) {
       final text = Theme.of(context).textTheme;
       return HDialog(
@@ -210,7 +210,7 @@ Future<bool> confirmUpdate(BuildContext context, StoreApp app) async {
 
 /// Asks how to remove an app. Returns whether to delete its data, or null to cancel.
 Future<bool?> confirmRemove(BuildContext context, StoreApp app) async {
-  final deleteData = await showHDialog<bool>(context, builder: (_) => _RemoveDialog(app: app));
+  final deleteData = await showHDialog<bool>(context, useRootNavigator: false, builder: (_) => _RemoveDialog(app: app));
   if (deleteData != true || !context.mounted) return deleteData;
   final sure = await confirmByTyping(
     context,
