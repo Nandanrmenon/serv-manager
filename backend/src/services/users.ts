@@ -23,6 +23,8 @@ export interface UserSummary {
   displayName: string;
   isAdmin: boolean;
   disabled: boolean;
+  /** The server owner: can also log in to the server itself (console, SSH, sudo). */
+  owner: boolean;
   createdAt: string;
 }
 
@@ -34,6 +36,7 @@ interface UserRow {
   is_admin: number;
   disabled: number;
   share_synced: number;
+  owner: number;
   created_at: string;
 }
 
@@ -53,6 +56,7 @@ function summary(row: UserRow): UserSummary {
     displayName: row.display_name,
     isAdmin: row.is_admin === 1,
     disabled: row.disabled === 1,
+    owner: row.owner === 1,
     createdAt: `${row.created_at.replace(' ', 'T')}Z`,
   };
 }
@@ -212,6 +216,29 @@ export class UserService {
     return this.get(id);
   }
 
+  /**
+   * The first administrator, created in the browser. They also become the
+   * server's Linux login (console, SSH, sudo) with the same password, so there
+   * is only one account to remember. Undone completely if any part fails.
+   */
+  async createOwner(input: { username: string; displayName: string; password: string }): Promise<UserSummary> {
+    const user = await this.create({ ...input, isAdmin: true, access: [] }, null);
+    try {
+      await this.helper.call('users.makeOwner', { username: input.username, password: input.password }, 60_000);
+    } catch (err) {
+      this.db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+      await this.helper.call('users.remove', { username: input.username }).catch(() => undefined);
+      throw err;
+    }
+    this.db.prepare('UPDATE users SET owner = 1 WHERE id = ?').run(user.id);
+    return this.get(user.id);
+  }
+
+  /** The owner's server login uses the same password as HornbillOS. */
+  private async syncLoginPassword(row: UserRow, password: string): Promise<void> {
+    if (row.owner === 1) await this.helper.call('users.setLoginPassword', { username: row.username, password });
+  }
+
   async update(
     id: number,
     changes: { displayName?: string; isAdmin?: boolean; disabled?: boolean },
@@ -231,6 +258,9 @@ export class UserService {
       throw conflict('last_admin', 'There must always be at least one active administrator.');
     }
     if (disabling && id === actor.id) throw forbidden('You cannot turn off your own account.');
+    if (row.owner === 1 && (disabling || demoting)) {
+      throw forbidden(`${row.display_name} owns this server and always stays an active administrator.`);
+    }
 
     if (changes.disabled !== undefined && changes.disabled !== (row.disabled === 1)) {
       await this.helper.call('users.setEnabled', { username: row.username, enabled: !changes.disabled });
@@ -259,6 +289,7 @@ export class UserService {
     const problem = passwordProblem(password);
     if (problem) throw badRequest('weak_password', problem);
     await this.ensureAccount(row.username, row.display_name);
+    await this.syncLoginPassword(row, password);
     await this.storeSharePassword(id, row.username, password);
     this.db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(password), id);
     if (id !== actor.id) this.sessions.revokeAll(id);
@@ -274,6 +305,7 @@ export class UserService {
     const problem = passwordProblem(next);
     if (problem) throw badRequest('weak_password', problem);
     await this.ensureAccount(row.username, row.display_name);
+    await this.syncLoginPassword(row, next);
     await this.storeSharePassword(row.id, row.username, next);
     this.db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(next), row.id);
     this.sessions.revokeAll(row.id, keepToken);
@@ -283,6 +315,7 @@ export class UserService {
   async remove(id: number, keepFiles: boolean, actor: SessionUser): Promise<{ keptAs: string | null }> {
     const row = this.row(id);
     if (id === actor.id) throw forbidden('You cannot remove your own account.');
+    if (row.owner === 1) throw forbidden(`${row.display_name} owns this server and cannot be removed.`);
     if (row.is_admin === 1 && this.otherActiveAdmins(id) === 0) {
       throw conflict('last_admin', 'There must always be at least one active administrator.');
     }

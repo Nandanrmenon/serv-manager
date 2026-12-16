@@ -81,10 +81,10 @@ export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise
       if (ctx.users.count() > 0) {
         return reply.code(409).send({ error: 'already_set_up', message: 'This server is already set up.' });
       }
-      const user = await ctx.users.create({ ...request.body, isAdmin: true, access: [] }, null);
+      const user = await ctx.users.createOwner(request.body);
       ctx.activity.record(
         { id: user.id, username: user.username, displayName: user.displayName, isAdmin: true },
-        'Created the first administrator account',
+        'Created the first administrator account, who also owns the server login',
       );
       request.log.info({ username: user.username }, 'First administrator created');
       const session = ctx.sessions.create(user.id);

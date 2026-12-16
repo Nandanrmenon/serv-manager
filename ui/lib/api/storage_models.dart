@@ -315,6 +315,7 @@ class UserSummary {
     required this.displayName,
     required this.isAdmin,
     required this.disabled,
+    this.owner = false,
   });
 
   final int id;
@@ -322,6 +323,9 @@ class UserSummary {
   final String displayName;
   final bool isAdmin;
   final bool disabled;
+
+  /// Owns the server: also its Linux login (screen, SSH, sudo). Always an active administrator.
+  final bool owner;
 
   String get initials {
     final parts = displayName.trim().split(RegExp(r'\s+'));
@@ -335,6 +339,7 @@ class UserSummary {
     displayName: json['displayName'] as String,
     isAdmin: json['isAdmin'] as bool,
     disabled: json['disabled'] as bool,
+    owner: json['owner'] as bool? ?? false,
   );
 }
 

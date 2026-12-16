@@ -16,7 +16,14 @@ import { sharingApply, sharingStatus } from './sharing.ts';
 import { storageAddDisk, storageCreate, storageStatus } from './storage.ts';
 import { systemSetHostname, systemSetTimezone, systemSettings, systemTimezones } from './system.ts';
 import type { Action } from './types.ts';
-import { usersEnsure, usersRemove, usersSetEnabled, usersSetSharePassword } from './users.ts';
+import {
+  usersEnsure,
+  usersMakeOwner,
+  usersRemove,
+  usersSetEnabled,
+  usersSetLoginPassword,
+  usersSetSharePassword,
+} from './users.ts';
 
 export type { Action } from './types.ts';
 
@@ -35,6 +42,8 @@ export const actions: ReadonlyMap<string, Action<any>> = new Map<string, Action<
   ['users.setSharePassword', usersSetSharePassword],
   ['users.setEnabled', usersSetEnabled],
   ['users.remove', usersRemove],
+  ['users.makeOwner', usersMakeOwner],
+  ['users.setLoginPassword', usersSetLoginPassword],
 
   ['folders.create', foldersCreate],
   ['folders.setMembers', foldersSetMembers],
@@ -63,4 +72,4 @@ export const actions: ReadonlyMap<string, Action<any>> = new Map<string, Action<
 ]);
 
 /** Actions whose parameters must never be logged. */
-export const SECRET_ACTIONS = new Set(['users.setSharePassword']);
+export const SECRET_ACTIONS = new Set(['users.setSharePassword', 'users.makeOwner', 'users.setLoginPassword']);

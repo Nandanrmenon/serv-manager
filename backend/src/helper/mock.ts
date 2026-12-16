@@ -75,6 +75,9 @@ export class MockHelper implements Helper {
   /** path -> folder (bytes is a made-up size so the demo has something to show) */
   folders = new Map<string, { id: number; bytes: number }>();
   groups = new Map<string, string[]>();
+  /** The server owner's username (a Linux login with sudo). */
+  owner: string | null = null;
+  loginPasswordChanges = 0;
   private nextUid = 1001;
 
   /** The App Store catalog the mock pretends to install from. */
@@ -233,12 +236,27 @@ export class MockHelper implements Helper {
       return { ok: true };
     },
 
+    'users.makeOwner': (p: { username: string }) => {
+      this.requireUser(p.username);
+      if (this.owner !== null && this.owner !== p.username) fail('exists', 'This server already has an owner account');
+      this.owner = p.username;
+      return { ok: true, home: `/home/${p.username}` };
+    },
+
+    'users.setLoginPassword': (p: { username: string }) => {
+      if (this.owner !== p.username) fail('not_owner', `${p.username} cannot log in to the server`);
+      this.loginPasswordChanges++;
+      return { ok: true };
+    },
+
     'users.setEnabled': (p: { username: string; enabled: boolean }) => {
+      if (!p.enabled && this.owner === p.username) fail('owner', "The server owner's account cannot be turned off");
       this.requireUser(p.username).enabled = p.enabled;
       return { ok: true };
     },
 
     'users.remove': (p: { username: string }) => {
+      if (this.owner === p.username) fail('owner', "The server owner's account cannot be removed");
       const account = this.requireUser(p.username);
       this.users.delete(p.username);
       for (const members of this.groups.values()) {

@@ -103,6 +103,11 @@ const migrations: string[] = [
     updated_at  TEXT
   );
   `,
+
+  // 5: the server owner (first administrator): also the server's Linux login, with sudo
+  `
+  ALTER TABLE users ADD COLUMN owner INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 /** Small helpers for the settings table. */

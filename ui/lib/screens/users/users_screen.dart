@@ -133,6 +133,7 @@ class _UsersScreenState extends State<UsersScreen> {
                     children: [
                       if (user.disabled)
                         const HChip(label: 'Turned off', iconData: Symbols.block_rounded, type: ChipType.dangerContainer),
+                      if (user.owner) const HChip(label: 'Server owner', iconData: Symbols.key_rounded, type: ChipType.warningContainer),
                       HChip(
                         label: user.isAdmin ? 'Administrator' : 'Member',
                         type: user.isAdmin ? ChipType.primaryContainer : ChipType.secondaryContainer,
@@ -416,20 +417,24 @@ class _EditUserDialogState extends State<_EditUserDialog> {
         const SizedBox(height: 20),
         SwitchRow(
           title: 'Administrator',
-          description: widget.isMe
+          description: widget.user.owner
+              ? 'The server owner is always an administrator.'
+              : widget.isMe
               ? 'You cannot remove your own administrator role.'
               : 'Can add people, change folders and storage, and install apps.',
           value: _admin,
-          onChanged: widget.isMe ? null : (v) => setState(() => _admin = v),
+          onChanged: widget.isMe || widget.user.owner ? null : (v) => setState(() => _admin = v),
         ),
         const SizedBox(height: 16),
         SwitchRow(
           title: 'Turned off',
-          description: widget.isMe
+          description: widget.user.owner
+              ? 'The server owner cannot be turned off.'
+              : widget.isMe
               ? 'You cannot turn off your own account.'
               : 'They cannot sign in or open folders. Their files are kept.',
           value: _disabled,
-          onChanged: widget.isMe ? null : (v) => setState(() => _disabled = v),
+          onChanged: widget.isMe || widget.user.owner ? null : (v) => setState(() => _disabled = v),
         ),
         const SizedBox(height: 24),
         Wrap(
@@ -445,7 +450,7 @@ class _EditUserDialogState extends State<_EditUserDialog> {
                 size: HButtonSize.sm,
                 onPressed: _busy ? null : _resetPassword,
               ),
-            if (!widget.isMe)
+            if (!widget.isMe && !widget.user.owner)
               HButton(
                 label: const Text('Remove…'),
                 icon: Symbols.person_remove_rounded,
@@ -458,6 +463,13 @@ class _EditUserDialogState extends State<_EditUserDialog> {
         ),
         if (widget.isMe)
           const Text('To change your own password, go to Settings.'),
+        if (widget.user.owner) ...[
+          const SizedBox(height: 12),
+          Text(
+            '${widget.user.displayName} owns this server: this account also signs in to the server itself '
+            '(its screen and SSH, with sudo), using the same password.',
+          ),
+        ],
       ],
       actions: [
         HButton(

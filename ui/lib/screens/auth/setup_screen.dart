@@ -156,6 +156,10 @@ class _SetupScreenState extends State<SetupScreen> {
               textInputAction: TextInputAction.done,
               onFieldSubmitted: (_) => _submit(),
             ),
+            Text(
+              'This account also signs in to the server itself (its screen and SSH), as its administrator.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.hColors.mutedForeground),
+            ),
             if (_error != null)
               HStatusCard(status: HStatus.error, fullWidth: true, child: Text(_error!)),
             HButton(

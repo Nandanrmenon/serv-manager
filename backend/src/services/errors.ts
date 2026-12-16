@@ -26,6 +26,9 @@ export function helperErrorStatus(err: HelperError): number {
     case 'system_disk':
     case 'system_user':
       return 400;
+    case 'owner':
+    case 'not_owner':
+      return 403;
     case 'not_found':
     case 'not_installed':
       return 404;

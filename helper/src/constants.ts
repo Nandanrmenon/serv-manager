@@ -19,6 +19,13 @@ export const MANAGED_MARKER = '[hornbillos]';
  */
 export const GUEST_USER = 'hornbill-guest';
 
+/**
+ * The server owner: the first administrator, created in the browser. Their
+ * Linux account can log in (console, SSH) and use sudo, with the same password
+ * as HornbillOS. It can never be deleted or locked through HornbillOS.
+ */
+export const OWNER_FILE = '/etc/hornbillos/owner';
+
 /** Samba's configuration, which HornbillOS owns once sharing is set up. */
 export const SAMBA_CONF = '/etc/samba/smb.conf';
 
@@ -64,6 +71,8 @@ export const BIN = {
   groupdel: '/usr/sbin/groupdel',
   gpasswd: '/usr/bin/gpasswd',
   smbpasswd: '/usr/bin/smbpasswd',
+  chpasswd: '/usr/sbin/chpasswd',
+  mkhomedir: '/usr/sbin/mkhomedir_helper',
   setfacl: '/usr/bin/setfacl',
   chown: '/usr/bin/chown',
   chmod: '/usr/bin/chmod',
