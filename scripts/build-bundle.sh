@@ -5,6 +5,7 @@
 #   SKIP_UI=1 scripts/build-bundle.sh OUT.tar.gz  reuse the last UI build (faster)
 #
 # Used by scripts/deploy-vm.sh and iso/build-iso.sh. Only writes OUT and a temp folder.
+# Needs the internet once for npm modules (npm's cache is used after that).
 set -euo pipefail
 
 OUT="${1:-}"
@@ -30,6 +31,22 @@ log "Packing"
 PKG="$STAGE/hornbillos"
 mkdir -p "$PKG/backend" "$PKG/helper" "$PKG/systemd" "$PKG/bin"
 cp -r "$ROOT/backend/dist" "$ROOT/backend/package.json" "$PKG/backend/"
+# The API's npm modules, at the versions in package-lock.json, so installing needs
+# no internet. They are plain JavaScript (no native code), so building on any OS works.
+log "Collecting the API's npm modules"
+DEPS="$STAGE/deps"
+mkdir -p "$DEPS/backend" "$DEPS/helper"
+cp "$ROOT/package.json" "$ROOT/package-lock.json" "$DEPS/"
+cp "$ROOT/backend/package.json" "$DEPS/backend/"
+cp "$ROOT/helper/package.json" "$DEPS/helper/"
+(cd "$DEPS" && npm ci --omit=dev --workspace=backend --ignore-scripts --no-audit --no-fund --loglevel=error)
+# Drop the links npm makes to the workspaces themselves.
+find "$DEPS/node_modules" -maxdepth 1 -type l -delete
+if find "$DEPS/node_modules" -name '*.node' -o -name binding.gyp | grep -q .; then
+  echo "Error: an npm module has native code; bundling it from this computer would not work." >&2
+  exit 1
+fi
+cp -r "$DEPS/node_modules" "$PKG/backend/node_modules"
 cp -r "$ROOT/helper/dist" "$ROOT/helper/package.json" "$PKG/helper/"
 cp -r "$ROOT/ui/build/web" "$PKG/ui"
 cp -r "$ROOT/catalog" "$PKG/catalog"

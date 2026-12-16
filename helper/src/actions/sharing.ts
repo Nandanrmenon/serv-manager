@@ -141,11 +141,21 @@ function shareParam(value: unknown): ShareSpec {
 }
 
 /** Units that make sharing work and get the server noticed on the network. */
-const SERVICES = { smb: 'smbd.service', nmb: 'nmbd.service', wsdd: 'wsdd.service', avahi: 'avahi-daemon.service' };
+const SERVICES = { smb: 'smbd.service', nmb: 'nmbd.service', avahi: 'avahi-daemon.service' };
+
+/** Ubuntu ships the WS-Discovery service in the wsdd-server package; some systems call it wsdd.service. */
+const WSDD_UNITS = ['wsdd-server.service', 'wsdd.service'];
 
 async function unitExists(sys: Sys, unit: string): Promise<boolean> {
   const r = await sys.run(BIN.systemctl, ['list-unit-files', '--no-legend', unit], { allowFail: true });
   return r.stdout.trim().length > 0;
+}
+
+async function wsddUnit(sys: Sys): Promise<string | null> {
+  for (const unit of WSDD_UNITS) {
+    if (await unitExists(sys, unit)) return unit;
+  }
+  return null;
 }
 
 /** Opens the sharing ports if the ufw firewall is switched on. */
@@ -200,21 +210,20 @@ export const sharingApply = action({
 
     // HornbillOS uses WS-Discovery (Windows) and mDNS (Macs), not NetBIOS.
     await sys.run(BIN.systemctl, ['disable', '--now', SERVICES.nmb], { allowFail: true });
-    const discovery = [SERVICES.wsdd, SERVICES.avahi];
+    const wsdd = await wsddUnit(sys);
     if (on) {
       // Avahi first: Samba announces itself to Macs through it when it starts.
-      for (const unit of discovery) {
-        if (await unitExists(sys, unit)) await sys.run(BIN.systemctl, ['enable', '--now', unit], { allowFail: true });
+      if (await unitExists(sys, SERVICES.avahi)) {
+        await sys.run(BIN.systemctl, ['enable', '--now', SERVICES.avahi], { allowFail: true });
       }
+      if (wsdd) await sys.run(BIN.systemctl, ['enable', '--now', wsdd], { allowFail: true });
       await sys.run(BIN.systemctl, ['enable', '--now', SERVICES.smb]);
       // Picks up the new file without dropping open connections.
       await sys.run(BIN.systemctl, ['reload', SERVICES.smb], { allowFail: true });
       await openFirewall(sys);
     } else {
       await sys.run(BIN.systemctl, ['disable', '--now', SERVICES.smb], { allowFail: true });
-      if (await unitExists(sys, SERVICES.wsdd)) {
-        await sys.run(BIN.systemctl, ['disable', '--now', SERVICES.wsdd], { allowFail: true });
-      }
+      if (wsdd) await sys.run(BIN.systemctl, ['disable', '--now', wsdd], { allowFail: true });
     }
     return { running: on };
   },

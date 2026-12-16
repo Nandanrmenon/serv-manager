@@ -20,7 +20,9 @@ export class FakeSys implements Sys {
     const partial = this.handlers.get(file)?.(args, options) ?? {};
     const result = { stdout: '', stderr: '', code: 0, ...partial };
     if (result.code !== 0 && !options.allowFail) {
-      throw new ActionError('command_failed', `${file} failed`);
+      // Same message as the real Sys: the last lines of what the command printed.
+      const detail = (result.stderr.trim() || result.stdout.trim()).split('\n').slice(-3).join(' ');
+      throw new ActionError('command_failed', `${file.split('/').pop()} failed: ${detail || `exit ${result.code}`}`);
     }
     return result;
   }

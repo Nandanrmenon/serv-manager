@@ -91,4 +91,18 @@ Settings live in `/etc/hornbillos/hornbillos.env`. State is in `/var/lib/hornbil
    versions, updates only when an administrator chooses, and automatic undo if
    an update does not start. *(done)*
 5. **Installer ISO:** Ubuntu install that asks only for the system disk and an
-   account, then boots into the setup wizard. *(first version; being tested)*
+   account, then boots into the setup wizard. *(first version; being tested)* Still to do:
+   a full test run, and a first boot that works without the internet.
+6. **Desktop interface:** the web UI becomes a desktop built from hornbill components:
+   icons, windows you can move, resize, minimize and maximize, a taskbar along the
+   bottom with a launcher, open windows and a tray, and widgets in place of the
+   dashboard. Installed apps open in a window, or in a browser tab when they refuse
+   to be embedded. Each account's layout is kept on the server. Narrow screens and
+   phones keep the current sidebar layout.
+7. **Drive health and recovery:** SMART and btrfs error counts, a degraded-mirror
+   state, guided drive replacement, and removing a drive when the others have room.
+8. **Alerts:** notifications in the taskbar tray for drive problems, low space,
+   failed scrubs, stopped apps and available updates; optional email or ntfy.
+9. **HornbillOS updates:** signed releases, installed only when an administrator
+   chooses, with the previous version kept and restored automatically on failure.
+10. **HTTPS:** a certificate made on first boot; the interface moves to port 443.

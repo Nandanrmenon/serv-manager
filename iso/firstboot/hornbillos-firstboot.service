@@ -1,5 +1,6 @@
 [Unit]
 Description=Install HornbillOS (first boot)
+# The network is not needed, but wait for it briefly so the address shown at the end is right.
 Wants=network-online.target
 After=network-online.target
 ConditionPathExists=/var/lib/hornbillos-install/hornbillos.tar.gz
@@ -7,7 +8,7 @@ ConditionPathExists=/var/lib/hornbillos-install/hornbillos.tar.gz
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/hornbillos-firstboot
-# No internet yet: try again until it works.
+# Should something fail, try again (the console shows the error).
 Restart=on-failure
 RestartSec=30
 TimeoutStartSec=45min

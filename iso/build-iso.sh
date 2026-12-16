@@ -13,8 +13,11 @@
 #   - Putting the ISO on a USB stick is up to you (e.g. with Ventoy or your
 #     desktop's disk image writer). Check the device twice when you do.
 #
-# Needs: xorriso, curl, sha256sum, Node.js 24+ and npm, Flutter (unless SKIP_UI
-# with an existing build).
+# Needs: xorriso, curl, sha256sum, python3, gpg, Node.js 24+ and npm, Flutter
+# (unless SKIP_UI with an existing build).
+#
+# The ISO carries everything HornbillOS installs (Ubuntu packages, Node.js and
+# the API's npm modules), so the server installs without the internet.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,7 +31,7 @@ log() { printf '\033[1;33m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -ne 0 ]] || die "Do not run this as root. It needs no special rights."
-for tool in xorriso curl sha256sum node npm; do
+for tool in xorriso curl sha256sum python3 gpg gpgv node npm; do
   command -v "$tool" >/dev/null || die "$tool is not installed."
 done
 if [[ -z "${SKIP_UI:-}" ]] && ! command -v flutter >/dev/null; then
@@ -62,6 +65,18 @@ log "Verifying $NAME"
 EXPECTED="$(grep " \*$NAME\$" "$WORK/SHA256SUMS" | cut -d' ' -f1)"
 [[ -n "$EXPECTED" ]] || die "$NAME is not listed in Ubuntu's SHA256SUMS."
 echo "$EXPECTED  $BASE" | sha256sum --check --quiet - || die "$NAME is damaged or not genuine; delete it and try again."
+
+# ---- Packages for an offline install -----------------------------------------
+# Only what Ubuntu's installer does not already put on the disk, checked
+# against Ubuntu's and NodeSource's signing keys (see fetch-debs.py).
+log "Collecting Ubuntu packages and Node.js for an offline install"
+for layer in ubuntu-server-minimal ubuntu-server-minimal.ubuntu-server; do
+  xorriso -osirrox on -indev "$BASE" -extract "/casper/$layer.manifest" "$WORK/$layer.manifest" 2>/dev/null ||
+    die "$NAME has no /casper/$layer.manifest"
+done
+python3 -I "$ROOT/iso/fetch-debs.py" "$CACHE/debs" \
+  "$WORK/ubuntu-server-minimal.manifest" "$WORK/ubuntu-server-minimal.ubuntu-server.manifest"
+cp -r "$CACHE/debs" "$WORK/overlay/hornbillos/debs"
 
 # ---- HornbillOS --------------------------------------------------------------
 VERSION="$(node -p "require('$ROOT/package.json').version")"

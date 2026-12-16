@@ -95,8 +95,19 @@ test('applying sharing checks the file, keeps the original, and starts the servi
   assert.ok(cmds.includes('testparm --suppress-prompt /etc/samba/smb.conf.hornbillos-new'));
   assert.ok(cmds.includes('systemctl enable --now smbd.service'));
   assert.ok(cmds.includes('systemctl disable --now nmbd.service'));
-  assert.ok(cmds.includes('systemctl enable --now wsdd.service'));
+  assert.ok(cmds.includes('systemctl enable --now wsdd-server.service'));
   assert.ok(cmds.includes('systemctl enable --now avahi-daemon.service'));
+});
+
+test('uses wsdd.service where there is no wsdd-server.service', async () => {
+  const sys = sambaServer();
+  sys.on(BIN.systemctl, (args) =>
+    args[0] === 'list-unit-files' ? { stdout: args[2] === 'wsdd-server.service' ? '' : `${args[2]} enabled enabled\n` } : {},
+  );
+  await sharingApply.run(sharingApply.validate({ enabled: true, ...config }), sys);
+  const cmds = sys.commands();
+  assert.ok(cmds.includes('systemctl enable --now wsdd.service'));
+  assert.ok(!cmds.some((c) => c.includes('enable --now wsdd-server')));
 });
 
 test('a file Samba rejects never replaces the working one', async () => {

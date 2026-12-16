@@ -40,6 +40,7 @@ export function helperErrorStatus(err: HelperError): number {
     case 'degraded':
     case 'invalid_state':
       return 409;
+    case 'offline':
     case 'no_storage':
     case 'helper_unavailable':
       return 503;

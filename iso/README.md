@@ -4,8 +4,10 @@ Builds a HornbillOS installer from the Ubuntu Server 24.04 LTS ISO: boot it,
 choose the system disk, and the server comes up with the browser setup wizard.
 
 ```sh
-iso/build-iso.sh            # needs xorriso, curl, Node.js 24+, Flutter
+iso/build-iso.sh            # needs xorriso, curl, python3, gpg, Node.js 24+, Flutter
 iso/test-vm.sh              # try it in QEMU with three virtual disks
+OFFLINE=1 iso/test-vm.sh    # the same, with no internet inside the VM
+VM_NAME=x iso/test-vm.sh    # a second test VM with its own disks (iso/build/vm-x/)
 ```
 
 The ISO lands in `iso/build/hornbillos-<version>-amd64.iso` (with a `.sha256`).
@@ -22,10 +24,11 @@ Ubuntu's published checksums on every build.
    the small system disk; the data drives are set up later in the browser.
    The server is named `hornbill` (reachable as `hornbill.local`; it can be
    renamed in the setup wizard). No Linux account is created here.
-3. After the reboot, `hornbillos-firstboot` installs HornbillOS from the bundle
-   on the ISO (`packaging/install.sh`). It needs the internet for Ubuntu
-   packages and Node.js, and keeps retrying every 30 seconds until it has it.
-   The console's login screen says when it is done and which address to open.
+3. After the reboot, `hornbillos-firstboot` gives the system the rest of its
+   disk (Ubuntu's LVM layout leaves half unused), then installs HornbillOS from
+   the bundle on the ISO (`packaging/install.sh`). No internet is needed: the
+   Ubuntu packages, Node.js and the API's npm modules are on the ISO. The
+   console's login screen says when it is done and which address to open.
 4. In the browser, the first account you create is the **server owner**: it is
    also the server's Linux login (console and SSH, with `sudo`), with the same
    password. Changing that password in HornbillOS changes it for the login too.
@@ -37,6 +40,7 @@ Ubuntu's published checksums on every build.
 |---|---|
 | `build-iso.sh` | Downloads and verifies Ubuntu, builds the bundle, repacks the ISO with xorriso |
 | `autoinstall/user-data` | Ubuntu autoinstall answers (`interactive-sections: storage`; no user created) |
+| `fetch-debs.py` | Downloads the Ubuntu packages and Node.js missing from Ubuntu's install, checked against Ubuntu's and NodeSource's signing keys, into a flat apt repository on the ISO |
 | `firstboot/` | The first-boot service that installs HornbillOS |
 | `test-vm.sh` | QEMU test VM: a 32 GB system disk and two 16 GB data disks, all image files |
 

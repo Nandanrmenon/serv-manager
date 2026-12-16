@@ -5,8 +5,10 @@
 # Folder layout (made by scripts/deploy-vm.sh and iso/build-iso.sh):
 #   backend/{dist,package.json}  helper/{dist,package.json}  ui/  catalog/  systemd/  bin/
 #
-# HORNBILL_NO_START=1: install and enable everything but do not start services
-# (used by the installer ISO's first boot, which reboots into a clean start).
+# HORNBILL_NO_START=1: install and enable everything but do not start services.
+# HORNBILL_DEBS=/dir: install Ubuntu packages and Node.js only from this folder
+# (a flat apt repository, made by iso/fetch-debs.py), with no internet needed.
+# The installer ISO's first boot uses it.
 set -euo pipefail
 
 NODE_MAJOR="${NODE_MAJOR:-24}"
@@ -26,6 +28,25 @@ if ! grep -q '^ID=ubuntu' /etc/os-release; then
   exit 1
 fi
 
+# ---- apt ---------------------------------------------------------------------
+APT_OPTS=(-o DPkg::Lock::Timeout=600)
+if [[ -n "${HORNBILL_DEBS:-}" ]]; then
+  [[ -f "$HORNBILL_DEBS/Packages" ]] || { echo "$HORNBILL_DEBS has no Packages index." >&2; exit 1; }
+  # Only the packages that came with the installer: they were checked against
+  # Ubuntu's and NodeSource's signatures when the ISO was built.
+  LOCAL_APT="$(mktemp -d)"
+  chmod 0755 "$LOCAL_APT"
+  trap 'rm -rf "$LOCAL_APT"' EXIT
+  mkdir -p "$LOCAL_APT/lists/partial" "$LOCAL_APT/parts"
+  echo "deb [trusted=yes] file:$HORNBILL_DEBS ./" >"$LOCAL_APT/sources.list"
+  APT_OPTS+=(
+    -o "Dir::Etc::SourceList=$LOCAL_APT/sources.list"
+    -o "Dir::Etc::SourceParts=$LOCAL_APT/parts"
+    -o "Dir::State::Lists=$LOCAL_APT/lists"
+  )
+fi
+apt_get() { DEBIAN_FRONTEND=noninteractive apt-get "${APT_OPTS[@]}" "$@"; }
+
 # ---- Node.js ---------------------------------------------------------------
 node_ok() {
   command -v node >/dev/null &&
@@ -33,24 +54,30 @@ node_ok() {
 }
 if ! node_ok; then
   log "Installing Node.js $NODE_MAJOR (NodeSource)"
-  apt-get -o DPkg::Lock::Timeout=600 update -qq
-  apt-get -o DPkg::Lock::Timeout=600 install -y -qq ca-certificates curl gnupg
   install -d -m 0755 /etc/apt/keyrings
-  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key |
-    gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
+  if [[ -n "${HORNBILL_DEBS:-}" ]]; then
+    install -m 0644 "$HORNBILL_DEBS/nodesource.gpg" /etc/apt/keyrings/nodesource.gpg
+  else
+    apt_get update -qq
+    apt_get install -y -qq ca-certificates curl gnupg
+    curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key |
+      gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
+  fi
+  # Registered either way, so Node.js gets updates once the server is online.
   echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main" \
     >/etc/apt/sources.list.d/nodesource.list
-  apt-get -o DPkg::Lock::Timeout=600 update -qq
-  apt-get -o DPkg::Lock::Timeout=600 install -y -qq nodejs
+  apt_get update -qq
+  apt_get install -y -qq nodejs
 fi
 log "Node.js $(node -v)"
 
 # ---- System packages -------------------------------------------------------
 # btrfs-progs: storage pool. acl: folder permissions. samba: network shares.
 PACKAGES=(btrfs-progs acl samba)
-# The server shows up by itself in Windows "Network" (wsdd) and the Mac Finder
+# The server shows up by itself in Windows "Network" (wsdd-server: the wsdd
+# service; the wsdd package alone has no service) and the Mac Finder
 # (avahi). Without them sharing still works by address, so they are optional.
-OPTIONAL=(wsdd avahi-daemon)
+OPTIONAL=(wsdd-server avahi-daemon)
 
 is_installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; }
 missing=()
@@ -59,12 +86,12 @@ for pkg in "${PACKAGES[@]}" "${OPTIONAL[@]}"; do
 done
 if ((${#missing[@]})); then
   log "Installing ${missing[*]}"
-  apt-get -o DPkg::Lock::Timeout=600 update -qq
+  apt_get update -qq
   for pkg in "${PACKAGES[@]}"; do
-    is_installed "$pkg" || DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -qq "$pkg"
+    is_installed "$pkg" || apt_get install -y -qq "$pkg"
   done
   for pkg in "${OPTIONAL[@]}"; do
-    is_installed "$pkg" || DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -qq "$pkg" ||
+    is_installed "$pkg" || apt_get install -y -qq "$pkg" ||
       echo "Note: could not install $pkg; the server may not appear by name on the network." >&2
   done
 fi
@@ -72,7 +99,7 @@ fi
 # HornbillOS starts Samba itself once storage is set up (and writes this marker).
 # Until then it stays off, so a fresh install shares nothing.
 if [[ ! -f /etc/hornbillos/sharing-managed ]]; then
-  systemctl disable --now --quiet smbd.service nmbd.service wsdd.service 2>/dev/null || true
+  systemctl disable --now --quiet smbd.service nmbd.service wsdd-server.service wsdd.service 2>/dev/null || true
 fi
 
 # Every account HornbillOS manages belongs to this group.
@@ -109,8 +136,13 @@ cp -r "$HERE/catalog" "$CATALOG_DIR.new"
 chown -R root:root "$CATALOG_DIR.new"
 chmod -R u=rwX,go=rX "$CATALOG_DIR.new"
 
-log "Installing backend dependencies"
-(cd "$PREFIX/backend.new" && npm install --omit=dev --no-audit --no-fund --loglevel=error)
+# Bundles made by scripts/build-bundle.sh carry the API's npm modules (no internet needed).
+if [[ -d "$HERE/backend/node_modules" ]]; then
+  cp -r "$HERE/backend/node_modules" "$PREFIX/backend.new/"
+else
+  log "Installing backend dependencies"
+  (cd "$PREFIX/backend.new" && npm install --omit=dev --no-audit --no-fund --loglevel=error)
+fi
 
 # Swap in the new version only once everything above worked.
 for dir in "$PREFIX/backend" "$PREFIX/helper" "$UI_DIR" "$CATALOG_DIR"; do

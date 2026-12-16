@@ -37,9 +37,11 @@ autoinstall:
   shutdown: reboot
 
   late-commands:
-    # HornbillOS itself is installed on first boot, with the network up (see hornbillos-firstboot).
+    # HornbillOS itself is installed on first boot (see hornbillos-firstboot), from the
+    # bundle and the packages on this ISO: no internet needed.
     - mkdir -p /target/var/lib/hornbillos-install
     - cp /cdrom/hornbillos/hornbillos.tar.gz /target/var/lib/hornbillos-install/
+    - cp -r /cdrom/hornbillos/debs /target/var/lib/hornbillos-install/debs
     - install -m 0755 /cdrom/hornbillos/hornbillos-firstboot /target/usr/local/sbin/hornbillos-firstboot
     - install -m 0644 /cdrom/hornbillos/hornbillos-firstboot.service /target/etc/systemd/system/
     - mkdir -p /target/etc/issue.d

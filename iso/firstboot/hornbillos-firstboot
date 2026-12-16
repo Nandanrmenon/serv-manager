@@ -1,18 +1,36 @@
 #!/usr/bin/env bash
 # Runs once, on the first boot after the HornbillOS installer: installs
 # HornbillOS from the bundle the installer left behind, then removes itself.
-# Retried by systemd until it succeeds (it needs the internet for packages).
+# Needs no internet: Ubuntu packages and Node.js come from the ISO (debs/).
+# If it fails, systemd tries again; the console shows what went wrong.
 set -euo pipefail
 
 BUNDLE=/var/lib/hornbillos-install/hornbillos.tar.gz
+DEBS=/var/lib/hornbillos-install/debs
 WORK=/var/lib/hornbillos-install/unpacked
 ISSUE=/etc/issue.d/hornbillos.issue
 
-echo "HornbillOS: finishing installation (this needs the internet and takes a few minutes)"
+echo "HornbillOS: finishing installation (this takes a few minutes)"
+
+# Ubuntu's disk screen suggests LVM, and its LVM layout leaves half the disk
+# unused. Give the rest of the system disk to the system (app images live
+# there). Only free space in the system's own volume group is used, which is
+# on the disk chosen for the system; no other disk is touched.
+grow_root() {
+  local src vg free
+  src="$(findmnt -no SOURCE /)"
+  lvs "$src" >/dev/null 2>&1 || return 0
+  vg="$(lvs --noheadings -o vg_name "$src" | tr -d ' ')"
+  free="$(vgs --noheadings --units b --nosuffix -o vg_free "$vg" | tr -d ' ')"
+  [[ "$free" =~ ^[0-9]+$ ]] && ((free > 1073741824)) || return 0
+  echo "HornbillOS: giving the system the rest of its disk"
+  lvextend --resizefs -l +100%FREE "$src" || echo "Note: could not grow the system volume; continuing." >&2
+}
+grow_root
 rm -rf "$WORK"
 mkdir -p "$WORK"
 tar -C "$WORK" -xzf "$BUNDLE"
-bash "$WORK/hornbillos/install.sh"
+HORNBILL_DEBS="$DEBS" bash "$WORK/hornbillos/install.sh"
 
 # Done: say where to go on the console's login screen (\4 = this server's address).
 cat >"$ISSUE" <<'ISSUE'

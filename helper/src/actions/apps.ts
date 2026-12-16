@@ -71,9 +71,32 @@ async function packageInstalled(sys: Sys, pkg: string): Promise<boolean> {
   return r.code === 0 && r.stdout.includes('install ok installed');
 }
 
-async function aptInstall(sys: Sys, packages: string[]): Promise<void> {
+/** What apt and Docker print when the server cannot reach the internet. */
+const OFFLINE = /Temporary failure resolving|Could not resolve|Network is unreachable|Could not connect to|no such host|dial tcp|i\/o timeout|TLS handshake timeout/i;
+
+/** Runs a download; a failure for lack of internet becomes a message people can act on. */
+async function download<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (err) {
+    if (err instanceof Error && OFFLINE.test(err.message)) {
+      throw new ActionError('offline', 'Installing needs the internet. Check that the server is connected, then try again.');
+    }
+    throw err;
+  }
+}
+
+/**
+ * recommends: false for catalog apps, so they bring only what they need. (Cockpit
+ * would otherwise add NetworkManager, which can take over the server's network,
+ * and smartmontools a mail server.)
+ */
+async function aptInstall(sys: Sys, packages: string[], { recommends }: { recommends: boolean }): Promise<void> {
   await sys.run(BIN.aptGet, [...APT_OPTIONS, 'update'], { env: APT_ENV, timeoutMs: 10 * MINUTE, allowFail: true });
-  await sys.run(BIN.aptGet, [...APT_OPTIONS, 'install', '-y', ...packages], { env: APT_ENV, timeoutMs: 30 * MINUTE });
+  const extra = recommends ? [] : ['--no-install-recommends'];
+  await download(
+    sys.run(BIN.aptGet, [...APT_OPTIONS, 'install', '-y', ...extra, ...packages], { env: APT_ENV, timeoutMs: 30 * MINUTE }),
+  );
 }
 
 async function lookupId(sys: Sys, db: 'passwd' | 'group', name: string): Promise<number> {
@@ -221,7 +244,7 @@ export const appsPrepare = action({
 
     let installedDocker = false;
     if (!(await dockerReady(sys))) {
-      await aptInstall(sys, DOCKER_PACKAGES);
+      await aptInstall(sys, DOCKER_PACKAGES, { recommends: true });
       installedDocker = true;
     }
     if (!(await sys.exists(DOCKER_DROPIN))) {
@@ -403,14 +426,14 @@ export const appsPull = action({
     const manifest = await loadManifest(sys, id);
     if (manifest.type === 'docker-compose') {
       await requireConfigured(sys, id);
-      await sys.run(BIN.docker, compose(id, 'pull', '--quiet'), { timeoutMs: 60 * MINUTE });
+      await download(sys.run(BIN.docker, compose(id, 'pull', '--quiet'), { timeoutMs: 60 * MINUTE }));
       return { ok: true };
     }
     const apt = manifest.apt!;
     const missing: string[] = [];
     for (const pkg of apt.packages) if (!(await packageInstalled(sys, pkg))) missing.push(pkg);
     if (missing.length > 0) {
-      await aptInstall(sys, missing);
+      await aptInstall(sys, missing, { recommends: false });
       const listFile = installedList(id);
       const before = (await sys.exists(listFile)) ? (await sys.readFile(listFile)).split('\n').filter(Boolean) : [];
       await sys.mkdir(APPS_DIR, 0o700);

@@ -4,6 +4,9 @@
 #   iso/test-vm.sh            first time: boot the installer; later: boot the installed system
 #   iso/test-vm.sh install    boot the installer again (keeps the disk images)
 #   iso/test-vm.sh reset      delete this VM's disk images and start over
+#   VM_NAME=x iso/test-vm.sh  a second VM with its own disks, in iso/build/vm-x/
+#   OFFLINE=1 iso/test-vm.sh  no internet inside the VM (the port forwards below still work),
+#                             to check that installing needs none
 #
 # Safety: the VM only ever sees disk IMAGE FILES created in iso/build/vm/.
 # No real disk or /dev path is ever passed to QEMU, and the script refuses to
@@ -17,7 +20,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VM="$ROOT/iso/build/vm"
+VM_NAME="${VM_NAME:-}"
+[[ "$VM_NAME" =~ ^[a-z0-9-]*$ ]] || { echo "VM_NAME may only use a-z, 0-9 and -" >&2; exit 1; }
+VM="$ROOT/iso/build/vm${VM_NAME:+-$VM_NAME}"
 die() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -ne 0 ]] || die "Do not run this as root."
@@ -25,7 +30,7 @@ command -v qemu-system-x86_64 >/dev/null || die "qemu-system-x86_64 is not insta
 command -v qemu-img >/dev/null || die "qemu-img is not installed."
 
 if [[ "${1:-}" == "reset" ]]; then
-  [[ "$VM" == "$ROOT/iso/build/vm" ]] || die "Unexpected VM folder"
+  [[ "$VM" == "$ROOT/iso/build/vm" || "$VM" == "$ROOT/iso/build/vm-$VM_NAME" ]] || die "Unexpected VM folder"
   rm -rf "$VM"
   echo "Deleted the test VM's disk images."
   exit 0
@@ -80,6 +85,8 @@ fi
 # Catalog apps' web pages, forwarded at the same port number so the Open links
 # in the Apps page work from this computer (Cockpit 9090 is https).
 APP_FWD=""
+RESTRICT=""
+[[ -n "${OFFLINE:-}" ]] && RESTRICT=",restrict=on" && echo "The VM has no internet (OFFLINE=1)."
 for port in 8096 9090 8123 13378 2283 4533 8384 3001; do
   APP_FWD+=",hostfwd=tcp:127.0.0.1:$port-:$port"
 done
@@ -91,11 +98,16 @@ qemu-system-x86_64 \
   -drive "file=$DATA1,if=none,id=d1,format=qcow2" -device "virtio-blk-pci,drive=d1,serial=HB-DATA-1" \
   -drive "file=$DATA2,if=none,id=d2,format=qcow2" -device "virtio-blk-pci,drive=d2,serial=HB-DATA-2" \
   "${BOOT[@]}" \
-  -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:8080-:80,hostfwd=tcp:127.0.0.1:2222-:22${APP_FWD}" \
+  -nic "user,model=virtio-net-pci${RESTRICT},hostfwd=tcp:127.0.0.1:8080-:80,hostfwd=tcp:127.0.0.1:2222-:22${APP_FWD}" \
   -name HornbillOS-test
 
 if [[ -n "$INSTALLING" ]]; then
-  touch "$VM/installed"
-  echo "The VM stopped. If the installation finished, run iso/test-vm.sh to start the server"
-  echo "(or iso/test-vm.sh install to run the installer again)."
+  # Only count it as installed if something was written to the system disk (an install is several GB).
+  used="$(qemu-img info --output=json "$SYSTEM" | sed -n 's/.*"actual-size": *\([0-9]*\).*/\1/p' | head -1)"
+  if [[ "${used:-0}" -gt $((1024 * 1024 * 1024)) ]]; then
+    touch "$VM/installed"
+    echo "The installer finished. Run the same command again to start the server."
+  else
+    echo "The VM stopped before anything was installed. Run the same command again to restart the installer."
+  fi
 fi

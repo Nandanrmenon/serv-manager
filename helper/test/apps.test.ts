@@ -181,7 +181,7 @@ test('apt apps only remove the packages they installed', async () => {
     return {};
   });
   await appsPull.run({ id: 'cockpit' }, sys);
-  assert.ok(sys.commands().some((c) => c.endsWith('install -y cockpit')));
+  assert.ok(sys.commands().some((c) => c.endsWith('install -y --no-install-recommends cockpit')));
   assert.equal(sys.files.get('/var/lib/hornbillos-apps/cockpit/installed-packages'), 'cockpit\n');
   await appsStart.run({ id: 'cockpit' }, sys);
   assert.ok(sys.commands().includes('systemctl enable --now cockpit.socket'));
@@ -194,6 +194,23 @@ test('apt apps only remove the packages they installed', async () => {
   await appsPull.run({ id: 'cockpit' }, pre);
   await appsRemove.run({ id: 'cockpit', deleteData: false }, pre);
   assert.ok(!pre.commands().some((c) => c.startsWith('apt-get')));
+});
+
+test('installing without internet says so plainly', async () => {
+  const sys = server();
+  sys.on(BIN.dpkgQuery, () => ({ code: 1 }));
+  sys.on(BIN.aptGet, (args) =>
+    args.includes('install')
+      ? { code: 100, stderr: "E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/c/cockpit.deb  Temporary failure resolving 'archive.ubuntu.com'\n" }
+      : {},
+  );
+  await assert.rejects(appsPull.run({ id: 'cockpit' }, sys), reject('offline'));
+
+  // Other failures keep their own message.
+  const broken = server();
+  broken.on(BIN.dpkgQuery, () => ({ code: 1 }));
+  broken.on(BIN.aptGet, (args) => (args.includes('install') ? { code: 100, stderr: 'E: Unable to locate package cockpit\n' } : {}));
+  await assert.rejects(appsPull.run({ id: 'cockpit' }, broken), reject('command_failed'));
 });
 
 test('status reports each app from one docker ps', async () => {
