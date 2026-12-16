@@ -62,8 +62,8 @@ class _FoldersScreenState extends State<FoldersScreen> {
   }
 
   Future<void> _create() async {
-    final created = await showHDialog<Folder>(
-      context, useRootNavigator: false,
+    final created = await showAppDialog<Folder>(
+      context,
       builder: (_) => _FolderDialog(api: widget.api, users: _users, me: widget.user),
     );
     if (created != null && mounted) {
@@ -74,11 +74,11 @@ class _FoldersScreenState extends State<FoldersScreen> {
 
   Future<void> _open(Folder folder) async {
     if (!_admin || folder.isPersonal) {
-      await showHDialog<void>(context, useRootNavigator: false, builder: (_) => _FolderInfoDialog(folder: folder, connect: _connect));
+      await showAppDialog<void>(context, builder: (_) => _FolderInfoDialog(folder: folder, connect: _connect));
       return;
     }
-    final changed = await showHDialog<bool>(
-      context, useRootNavigator: false,
+    final changed = await showAppDialog<bool>(
+      context,
       builder: (_) => _FolderDialog(api: widget.api, users: _users, me: widget.user, folder: folder),
     );
     if (changed == true && mounted) _load();

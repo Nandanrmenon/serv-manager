@@ -56,8 +56,8 @@ flutter run -d chrome --dart-define=API_URL=http://localhost:8080
 Browser windows at least 900 × 560 get the desktop (`ui/lib/desktop/`):
 windows, taskbar, launcher and widgets, with each account's layout saved on the
 server. Smaller screens get the page layout (`ui/lib/shell/`). The same screens
-(`ui/lib/screens/`) are used by both; open their dialogs with
-`useRootNavigator: false` so they stay inside their window.
+(`ui/lib/screens/`) are used by both; open their dialogs with `showAppDialog`
+(`ui/lib/widgets/feedback.dart`) so they stay inside their window.
 
 Checks:
 

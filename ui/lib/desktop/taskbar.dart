@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:hornbill/hornbill.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -11,7 +12,8 @@ import 'window_manager.dart';
 
 const double kTaskbarHeight = 56;
 
-/// The bar along the bottom: the launcher, a button per open window, and the tray.
+/// The bar along the bottom, in two floating halves: the launcher and a button
+/// per open window on the left, the tray on the right.
 class Taskbar extends StatelessWidget {
   const Taskbar({
     super.key,
@@ -35,56 +37,117 @@ class Taskbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.hColors;
-    return Container(
-      height: kTaskbarHeight,
-      decoration: BoxDecoration(
-        color: colors.background.withValues(alpha: 0.5),
-        border: Border(top: BorderSide(color: colors.border)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Row(
-        spacing: 6,
-        children: [
-          _Launcher(items: items, onOpen: onOpen),
-          Container(width: 1, height: 28, color: colors.border),
-          Expanded(
-            child: ListenableBuilder(
-              listenable: manager,
-              builder: (context, _) {
-                final focused = manager.focusedId;
-                return ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    for (final w in manager.taskbarOrder)
-                      if (_item(w.id) case final item?)
-                        _WindowButton(
-                          item: item,
-                          focused: focused == w.id,
-                          minimized: w.minimized,
-                          onPressed: () => manager.toggleFromTaskbar(w.id),
-                          onClose: () => manager.close(w.id),
-                        ),
-                  ],
-                );
-              },
-            ),
-          ),
-          if (isMock)
-            const HTooltip(
-              message: 'The server is showing sample data, not a real machine.',
-              child: HChip(
-                label: 'Demo mode',
-                iconData: Symbols.science_rounded,
-                type: ChipType.warningContainer,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+      child: SizedBox(
+        height: kTaskbarHeight - 6,
+        child: Row(
+          children: [
+            // Left: the launcher and a button per open window, as wide as they need.
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _Panel(
+                  child: ListenableBuilder(
+                    listenable: manager,
+                    builder: (context, _) {
+                      final focused = manager.focusedId;
+                      final open = [
+                        for (final w in manager.taskbarOrder)
+                          if (_item(w.id) case final item?) (w, item),
+                      ];
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
+                        children: [
+                          _Launcher(items: items, onOpen: onOpen),
+                          if (open.isNotEmpty) ...[
+                            Container(width: 1, height: 28, color: colors.border),
+                            Flexible(
+                              child: ListView(
+                                scrollDirection: Axis.horizontal,
+                                shrinkWrap: true,
+                                children: [
+                                  for (final (w, item) in open)
+                                    _WindowButton(
+                                      item: item,
+                                      focused: focused == w.id,
+                                      minimized: w.minimized,
+                                      onPressed: () => manager.toggleFromTaskbar(w.id),
+                                      onClose: () => manager.close(w.id),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
+                    },
+                  ),
+                ),
               ),
             ),
-          const _Clock(),
-          _AccountMenu(
-            user: user,
-            onOpenSettings: () => onOpen(Tool.settings.item),
-            onSignOut: onSignOut,
+            const SizedBox(width: 16),
+            // Right: the tray.
+            _Panel(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [
+                  if (isMock)
+                    const HTooltip(
+                      message: 'The server is showing sample data, not a real machine.',
+                      child: HChip(
+                        label: 'Demo mode',
+                        iconData: Symbols.science_rounded,
+                        type: ChipType.warningContainer,
+                      ),
+                    ),
+                  const _Clock(),
+                  _AccountMenu(
+                    user: user,
+                    onOpenSettings: () => onOpen(Tool.settings.item),
+                    onSignOut: onSignOut,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One half of the taskbar: frosted glass floating over the wallpaper.
+class _Panel extends StatelessWidget {
+  const _Panel({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.hColors;
+    final radius = BorderRadius.circular(hRadius(context, 14));
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [BoxShadow(color: colors.shadow.withValues(alpha: 0.18), blurRadius: 16, offset: const Offset(0, 4))],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            decoration: BoxDecoration(
+              color: colors.background.withValues(alpha: 0.72),
+              borderRadius: radius,
+              border: Border.all(color: colors.border),
+            ),
+            child: child,
           ),
-        ],
+        ),
       ),
     );
   }

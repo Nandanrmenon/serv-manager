@@ -62,8 +62,8 @@ class _UsersScreenState extends State<UsersScreen> {
   }
 
   Future<void> _add() async {
-    final created = await showHDialog<UserSummary>(
-      context, useRootNavigator: false,
+    final created = await showAppDialog<UserSummary>(
+      context,
       builder: (_) => _AddUserDialog(
         api: widget.api,
         folders: _folders?.shared ?? const [],
@@ -81,8 +81,8 @@ class _UsersScreenState extends State<UsersScreen> {
   }
 
   Future<void> _edit(UserSummary user) async {
-    final result = await showHDialog<Object>(
-      context, useRootNavigator: false,
+    final result = await showAppDialog<Object>(
+      context,
       builder: (_) => _EditUserDialog(api: widget.api, user: user, isMe: user.id == widget.me.id),
     );
     if (!mounted || result == null) return;
@@ -366,7 +366,7 @@ class _EditUserDialogState extends State<_EditUserDialog> {
   }
 
   Future<void> _resetPassword() async {
-    final password = await showHDialog<String>(context, useRootNavigator: false, builder: (_) => _NewPasswordDialog(name: widget.user.displayName));
+    final password = await showAppDialog<String>(context, builder: (_) => _NewPasswordDialog(name: widget.user.displayName));
     if (password == null || !mounted) return;
     final ok = await guarded(context, () => widget.api.resetPassword(widget.user.id, password));
     if (ok && mounted) {
@@ -379,7 +379,7 @@ class _EditUserDialogState extends State<_EditUserDialog> {
   }
 
   Future<void> _remove() async {
-    final keepFiles = await showHDialog<bool>(context, useRootNavigator: false, builder: (_) => _RemoveUserDialog(user: widget.user));
+    final keepFiles = await showAppDialog<bool>(context, builder: (_) => _RemoveUserDialog(user: widget.user));
     if (keepFiles == null || !mounted) return;
     setState(() => _busy = true);
     try {

@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:hornbill/hornbill.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -28,6 +30,60 @@ Future<bool> guarded(BuildContext context, Future<void> Function() action, {Stri
   }
 }
 
+/// Opens a dialog the way hornbill's showHDialog does (blurred backdrop, fade and
+/// scale), but [builder] may return any widget that builds an [HDialog], such as
+/// a stateful form. showHDialog asserts on that in debug builds.
+///
+/// Dialogs open in the nearest navigator, so on the desktop they stay inside
+/// their window.
+Future<T?> showAppDialog<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+  bool barrierDismissible = true,
+  bool useRootNavigator = false,
+}) {
+  const tint = Color(0x33000000);
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: barrierDismissible,
+    barrierLabel: 'Dismiss',
+    barrierColor: Colors.transparent,
+    transitionDuration: const Duration(milliseconds: 220),
+    useRootNavigator: useRootNavigator,
+    pageBuilder: (context, _, _) => builder(context),
+    transitionBuilder: (context, animation, _, child) {
+      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: barrierDismissible ? () => Navigator.of(context).maybePop() : null,
+              child: AnimatedBuilder(
+                animation: curved,
+                builder: (context, _) => BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 4 * curved.value, sigmaY: 4 * curved.value),
+                  child: ColoredBox(color: tint.withValues(alpha: tint.a * curved.value)),
+                ),
+              ),
+            ),
+          ),
+          FadeTransition(
+            opacity: curved,
+            child: ScaleTransition(
+              scale: Tween<double>(
+                begin: 0.92,
+                end: 1,
+              ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutBack)),
+              child: child,
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
 /// A plain yes/no question. Returns true if confirmed.
 Future<bool> confirm(
   BuildContext context, {
@@ -36,8 +92,8 @@ Future<bool> confirm(
   required String confirmLabel,
   bool danger = false,
 }) async {
-  final result = await showHDialog<bool>(
-    context, useRootNavigator: false,
+  final result = await showAppDialog<bool>(
+    context,
     builder: (context) => HDialog(
       title: Text(title),
       content: [Text(message)],
@@ -68,8 +124,8 @@ Future<bool> confirmByTyping(
   required String word,
   required String confirmLabel,
 }) async {
-  final result = await showHDialog<bool>(
-    context, useRootNavigator: false,
+  final result = await showAppDialog<bool>(
+    context,
     builder: (context) => _TypedConfirm(title: title, message: message, word: word, confirmLabel: confirmLabel),
   );
   return result ?? false;

@@ -79,7 +79,7 @@ class _AppsScreenState extends State<AppsScreen> {
       showSuccess(context, '${job.title}: done');
       if (install && app != null) {
         final installed = _overview?.apps.where((a) => a.id == app.id).firstOrNull;
-        if (installed != null) await showHDialog<void>(context, useRootNavigator: false, builder: (_) => InstalledDialog(app: installed, onOpen: _open));
+        if (installed != null) await showAppDialog<void>(context, builder: (_) => InstalledDialog(app: installed, onOpen: _open));
       }
     }
     // A failed job stays on screen with its message until the next action.
@@ -94,16 +94,16 @@ class _AppsScreenState extends State<AppsScreen> {
   }
 
   Future<void> _install(StoreApp app) async {
-    final job = await showHDialog<Job>(
-      context, useRootNavigator: false,
+    final job = await showAppDialog<Job>(
+      context,
       builder: (_) => AppSettingsDialog(api: widget.api, app: app, folders: _folders),
     );
     if (job != null && mounted) _follow(app, job, install: true);
   }
 
   Future<void> _settings(StoreApp app) async {
-    final job = await showHDialog<Job>(
-      context, useRootNavigator: false,
+    final job = await showAppDialog<Job>(
+      context,
       builder: (_) => AppSettingsDialog(api: widget.api, app: app, folders: _folders),
     );
     if (job != null && mounted) _follow(app, job);
@@ -158,7 +158,7 @@ class _AppsScreenState extends State<AppsScreen> {
   }
 
   Future<void> _log(StoreApp app) =>
-      showHDialog<void>(context, useRootNavigator: false, builder: (_) => AppLogDialog(api: widget.api, app: app));
+      showAppDialog<void>(context, builder: (_) => AppLogDialog(api: widget.api, app: app));
 
   @override
   Widget build(BuildContext context) {
@@ -478,7 +478,7 @@ class _StoreGrid extends StatelessWidget {
                             size: HButtonSize.sm,
                             variant: HButtonVariant.flat,
                             color: HButtonColor.defaultColor,
-                            onPressed: () => showHDialog<void>(context, useRootNavigator: false, builder: (_) => AboutAppDialog(app: app)),
+                            onPressed: () => showAppDialog<void>(context, builder: (_) => AboutAppDialog(app: app)),
                           ),
                         ],
                       ),
