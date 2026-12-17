@@ -59,11 +59,17 @@ export function isBlank(dev: BlockDevice): boolean {
  */
 export async function eligibleDisks(sys: Sys, paths: string[], eraseExisting: boolean): Promise<BlockDevice[]> {
   const devices = await listBlockDevices(sys);
+  const members = await mountedMembers(sys);
   return paths.map((path) => {
     const dev = devices.find((d) => d.path === path);
     if (!dev || dev.type !== 'disk') throw new ActionError('not_found', `${path} is not a disk on this server`);
     if (isSystemDisk(dev)) throw new ActionError('system_disk', `${path} holds the operating system and cannot be used`);
-    if (isPoolMember(dev)) throw new ActionError('in_use', `${path} is already part of your storage`);
+    // The mounted pool's own list decides (lsblk's labels can lag behind a
+    // drive btrfs has just written to). A labelled drive the running pool does
+    // not use was replaced and then plugged back in, and may be reused.
+    if (members ? members.has(dev.path) : isPoolMember(dev)) {
+      throw new ActionError('in_use', `${path} is already part of your storage`);
+    }
     if (isMounted(dev)) throw new ActionError('in_use', `${path} is in use (mounted)`);
     if (!isBlank(dev) && !eraseExisting) {
       throw new ActionError('has_data', `${path} has data on it; erasing it must be confirmed`);
@@ -78,6 +84,10 @@ export async function wipe(sys: Sys, dev: BlockDevice): Promise<void> {
   for (const part of parts) await sys.run(BIN.wipefs, ['--all', part]);
   await sys.run(BIN.wipefs, ['--all', dev.path]);
   await sys.run(BIN.udevadm, ['settle'], { allowFail: true });
+  // An old storage drive stays registered with the kernel after its signature
+  // is gone, and the kernel then refuses to add it to the pool. (Not an error
+  // for a drive that was never registered.)
+  await sys.run(BIN.btrfs, ['device', 'scan', '--forget', dev.path], { allowFail: true });
 }
 
 /** True when the storage pool is mounted at /srv/storage. */
@@ -92,4 +102,11 @@ export async function requirePool(sys: Sys): Promise<void> {
   if (!(await poolMounted(sys))) {
     throw new ActionError('no_storage', 'Storage is not set up or not available right now');
   }
+}
+
+/** Drives the mounted pool is using right now; null when it is not mounted. */
+async function mountedMembers(sys: Sys): Promise<Set<string> | null> {
+  if (!(await poolMounted(sys))) return null;
+  const { stdout } = await sys.run(BIN.btrfs, ['filesystem', 'show', '--raw', STORAGE_ROOT], { allowFail: true });
+  return new Set([...stdout.matchAll(/devid\s+\d+\s+size\s+\d+\s+used\s+\d+\s+path\s+(\/dev\/\S+)/g)].map((m) => m[1]!));
 }

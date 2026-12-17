@@ -61,6 +61,7 @@ export const BIN = {
   blkid: '/usr/sbin/blkid',
   udevadm: '/usr/bin/udevadm',
   mount: '/usr/bin/mount',
+  umount: '/usr/bin/umount',
   systemctl: '/usr/bin/systemctl',
   getent: '/usr/bin/getent',
   id: '/usr/bin/id',
@@ -90,4 +91,19 @@ export const BIN = {
   aptGet: '/usr/bin/apt-get',
   dpkgQuery: '/usr/bin/dpkg-query',
   journalctl: '/usr/bin/journalctl',
+  smartctl: '/usr/sbin/smartctl',
+  systemdRun: '/usr/bin/systemd-run',
 } as const;
+
+/** Transient unit that runs "btrfs device remove", which can take hours. */
+export const REMOVE_UNIT = 'hornbillos-storage-remove';
+
+/** The monthly storage check (packaging/systemd); "Check now" starts it too. */
+export const SCRUB_UNIT = 'hornbillos-scrub.service';
+
+/**
+ * While a mirrored pool runs without one of its drives, this udev rule tells
+ * systemd its remaining drives are ready. Without it systemd unmounts the pool
+ * again at once. It lives in /run, so it is gone after the next boot.
+ */
+export const DEGRADED_RULE = '/run/udev/rules.d/65-hornbillos-degraded.rules';

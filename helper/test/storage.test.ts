@@ -155,14 +155,30 @@ test('parses devices, including a missing one', () => {
   assert.equal(show.missing, true);
 });
 
-test('sums device error counters', () => {
+test('parses a mounted pool missing a drive, mid-replace (as Ubuntu 24.04 prints it)', () => {
+  const show = parseShow(`Label: 'hornbill-storage'  uuid: c416b478-cfc9-4d8f-b7c7-18f759bba186
+\tTotal devices 2 FS bytes used 1572864000
+\tdevid    0 size 17179869184 used 1610612736 path /dev/sda
+\tdevid    1 size 17179869184 used 3489660928 path /dev/vdb
+\tdevid    2 size 0 used 0 path MISSING
+`);
+  assert.deepEqual(
+    show.devices.map((d) => [d.devid, d.path]),
+    [[0, '/dev/sda'], [1, '/dev/vdb'], [2, null]],
+  );
+  assert.equal(show.missing, true);
+});
+
+test('reads device error counters by kind', () => {
   const stats = parseDeviceStats(`[/dev/sdb].write_io_errs    0
 [/dev/sdb].read_io_errs     2
+[/dev/sdb].flush_io_errs    0
 [/dev/sdb].corruption_errs  1
+[/dev/sdb].generation_errs  0
 [/dev/sdc].write_io_errs    0
 `);
-  assert.equal(stats.get('/dev/sdb'), 3);
-  assert.equal(stats.get('/dev/sdc'), 0);
+  assert.deepEqual(stats.get('/dev/sdb'), { write: 0, read: 2, flush: 0, corruption: 1, generation: 0 });
+  assert.equal(stats.get('/dev/sdc')!.read, 0);
 });
 
 test('parses balance progress and scrub results', () => {

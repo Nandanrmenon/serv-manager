@@ -66,7 +66,7 @@ export async function buildServer(
   const jobs = new JobRunner(db, app.log);
   const folders = new FolderService(db, helper, activity, app.log);
   const users = new UserService({ db, helper, sessions, folders, activity }, app.log);
-  const storage = new StorageService({ helper, jobs, folders, users, activity }, overrides.jobPollMs);
+  const storage = new StorageService({ helper, jobs, folders, users, activity, log: app.log }, overrides.jobPollMs);
   const settings = new SettingsService(db, helper, activity);
   const sharing = new SharingService(
     { db, helper, folders, settings, activity, addresses: () => system.addresses() },

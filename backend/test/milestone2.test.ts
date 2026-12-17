@@ -78,7 +78,7 @@ test('storage setup: drives get roles, a mirror is made, default folders appear'
   let { body } = await admin.get('/api/storage');
   assert.equal(body.pool.state, 'none');
   const roles = Object.fromEntries(body.disks.map((d: any) => [d.name, d.role]));
-  assert.deepEqual(roles, { nvme0n1: 'system', sda: 'empty', sdb: 'empty', sdc: 'hasData' });
+  assert.deepEqual(roles, { nvme0n1: 'system', sda: 'empty', sdb: 'empty', sdc: 'hasData', sdd: 'empty' });
 
   assert.equal((await admin.post('/api/storage/setup', { devices: ['/dev/nvme0n1'] })).body.error, 'system_disk');
   assert.equal((await admin.post('/api/storage/setup', { devices: ['/dev/sdc'] })).body.error, 'confirm_erase');

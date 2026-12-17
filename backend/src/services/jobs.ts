@@ -77,26 +77,32 @@ export class JobRunner {
 
     const handle: JobHandle = {
       update: (progress, message) => {
-        this.db
-          .prepare("UPDATE jobs SET progress = ?, message = ? WHERE id = ? AND status = 'running'")
-          .run(progress === null ? null : Math.max(0, Math.min(100, Math.round(progress))), message, id);
+        try {
+          this.db
+            .prepare("UPDATE jobs SET progress = ?, message = ? WHERE id = ? AND status = 'running'")
+            .run(progress === null ? null : Math.max(0, Math.min(100, Math.round(progress))), message, id);
+        } catch {
+          // The API is shutting down.
+        }
       },
     };
 
-    // Not awaited: the request returns the job straight away.
+    // Not awaited: the request returns the job straight away. If the API shuts
+    // down first, the database is closed; the job is marked failed at next start.
+    const finish = (sql: string, ...args: (string | null)[]) => {
+      try {
+        this.db.prepare(sql).run(...args);
+      } catch (err) {
+        this.log.warn({ err, job: kind }, 'Could not record how a job ended');
+      }
+    };
     void work(handle).then(
-      () => {
-        this.db
-          .prepare("UPDATE jobs SET status = 'succeeded', progress = 100, finished_at = datetime('now') WHERE id = ?")
-          .run(id);
-      },
+      () => finish("UPDATE jobs SET status = 'succeeded', progress = 100, finished_at = datetime('now') WHERE id = ?", id),
       (err: unknown) => {
         const message =
           err instanceof AppError || err instanceof HelperError ? err.message : 'Something went wrong. Check the server logs.';
         this.log.error({ err, job: kind }, 'Job failed');
-        this.db
-          .prepare("UPDATE jobs SET status = 'failed', error = ?, finished_at = datetime('now') WHERE id = ?")
-          .run(message, id);
+        finish("UPDATE jobs SET status = 'failed', error = ?, finished_at = datetime('now') WHERE id = ?", message, id);
       },
     );
     return this.get(id)!;

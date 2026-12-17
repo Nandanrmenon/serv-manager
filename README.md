@@ -46,7 +46,9 @@ During development the API always runs in **mock mode**: a fake server with
 sample drives, apps and live-looking stats. It never touches the computer it
 runs on, Linux included. Only the installed service (`NODE_ENV=production`) talks
 to the real machine; `npm run dev:real` forces it, and is only meant for a test
-VM. In a second terminal:
+VM. `HORNBILL_MOCK_SCENARIO=degraded` starts the fake server with a mirror drive
+missing, and `=failing` with a drive that is failing, to work on drive recovery.
+In a second terminal:
 
 ```sh
 cd ui
@@ -105,8 +107,14 @@ Settings live in `/etc/hornbillos/hornbillos.env`. State is in `/var/lib/hornbil
    dashboard. Installed apps open in a window, or in a browser tab when they refuse
    to be embedded. Each account's layout is kept on the server. Narrow screens and
    phones keep the current sidebar layout.
-7. **Drive health and recovery:** SMART and btrfs error counts, a degraded-mirror
-   state, guided drive replacement, and removing a drive when the others have room.
+7. **Drive health and recovery:** *(done; tested in a VM)* SMART and btrfs error counts
+   turned into a good / watch / failing verdict per drive, storage that opens by itself
+   with a mirror drive missing (apps come back on top of it), guided replacement of a
+   missing or failing drive, removing a drive when the others have room, and a
+   "Check now" storage check. Old drives plugged back in after a replacement are set
+   aside, not mounted, and can be erased and reused. After a drive is replaced while
+   storage was open without it, storage is reopened normally (apps pause for a few
+   seconds): Linux 6.8 crashed removing a drive in that state during testing.
 8. **Alerts:** notifications in the taskbar tray for drive problems, low space,
    failed scrubs, stopped apps and available updates; optional email or ntfy.
 9. **HornbillOS updates:** signed releases, installed only when an administrator

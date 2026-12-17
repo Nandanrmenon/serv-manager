@@ -28,10 +28,15 @@ const APT_ENV = { DEBIAN_FRONTEND: 'noninteractive' };
 const APT_OPTIONS = ['-o', 'DPkg::Lock::Timeout=300', '-o', 'Dpkg::Options::=--force-confold'];
 const DOCKER_PACKAGES = ['docker.io', 'docker-compose-v2'];
 
-/** Docker waits for the storage pool at boot, so apps never start against an empty /srv/storage. */
+/**
+ * Docker starts only once the storage pool is mounted, so apps never run
+ * against an empty /srv/storage (on the system drive). If the pool cannot be
+ * mounted at boot (a drive missing), the helper starts Docker after opening it.
+ */
 export const DOCKER_DROPIN = '/etc/systemd/system/docker.service.d/hornbillos.conf';
 const DOCKER_DROPIN_TEXT = `# Written by HornbillOS: start apps only after the storage drives are mounted.
 [Unit]
+Requires=srv-storage.mount
 After=srv-storage.mount
 `;
 
@@ -247,7 +252,9 @@ export const appsPrepare = action({
       await aptInstall(sys, DOCKER_PACKAGES, { recommends: true });
       installedDocker = true;
     }
-    if (!(await sys.exists(DOCKER_DROPIN))) {
+    // Rewritten when HornbillOS changes it (older versions only ordered Docker after the mount).
+    const current = (await sys.exists(DOCKER_DROPIN)) ? await sys.readFile(DOCKER_DROPIN) : null;
+    if (current !== DOCKER_DROPIN_TEXT) {
       await sys.mkdir(path.posix.dirname(DOCKER_DROPIN), 0o755);
       await sys.writeFile(DOCKER_DROPIN, DOCKER_DROPIN_TEXT, 0o644);
       await sys.run(BIN.systemctl, ['daemon-reload']);

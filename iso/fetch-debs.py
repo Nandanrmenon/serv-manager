@@ -28,7 +28,9 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-ROOTS = ["acl", "samba", "wsdd-server", "avahi-daemon", "nodejs"]
+ROOTS = ["acl", "samba", "wsdd-server", "avahi-daemon", "nodejs", "smartmontools"]
+# Installed with --no-install-recommends (smartmontools recommends a mail server).
+NO_RECOMMENDS = {"smartmontools"}
 NODE_MAJOR = os.environ.get("NODE_MAJOR", "24")
 
 UBUNTU = "http://archive.ubuntu.com/ubuntu"
@@ -331,7 +333,10 @@ def resolve(available: dict[str, list[dict]], installed: dict[str, str]) -> list
                         die(f"{stanza['Package']} breaks the installed {name}, and no fixed version is available")
                     add(newer)
         # apt installs Recommends by default; match what an online install gets.
-        for field, required in (("Pre-Depends", True), ("Depends", True), ("Recommends", False)):
+        fields = [("Pre-Depends", True), ("Depends", True)]
+        if stanza["Package"] not in NO_RECOMMENDS:
+            fields.append(("Recommends", False))
+        for field, required in fields:
             for alts in parse_deps(stanza.get(field, "")):
                 if any(ok(*alt) for alt in alts):
                     continue

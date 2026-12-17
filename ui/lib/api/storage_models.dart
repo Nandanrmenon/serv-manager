@@ -51,6 +51,7 @@ class Disk {
     required this.role,
     required this.inUse,
     required this.partitions,
+    this.health,
   });
 
   final String name;
@@ -65,6 +66,9 @@ class Disk {
   final bool inUse;
   final List<Partition> partitions;
 
+  /// What the drive and btrfs say about its condition; null if not known.
+  final DriveHealth? health;
+
   /// Can be added to storage (possibly after confirming an erase).
   bool get canUse => (role == DiskRole.empty || role == DiskRole.hasData) && !inUse;
 
@@ -78,6 +82,44 @@ class Disk {
     role: DiskRole.values.firstWhere((r) => r.name == json['role'], orElse: () => DiskRole.hasData),
     inUse: json['inUse'] as bool,
     partitions: (json['partitions'] as List).map((p) => Partition.fromJson(p as Map<String, dynamic>)).toList(),
+    health: json['health'] == null ? null : DriveHealth.fromJson(json['health'] as Map<String, dynamic>),
+  );
+}
+
+/// good: fine. watch: early signs of wear or a loose cable. failing: replace it soon.
+/// unknown: the drive does not report its health (USB adapters, virtual drives).
+enum HealthStatus { good, watch, failing, unknown }
+
+class DriveHealth {
+  const DriveHealth({
+    required this.status,
+    required this.reasons,
+    required this.asleep,
+    this.temperature,
+    this.powerOnHours,
+    this.wear,
+  });
+
+  final HealthStatus status;
+
+  /// Plain-language reasons, worst first.
+  final List<String> reasons;
+
+  /// Asleep when last asked; the rest is from when it was last awake.
+  final bool asleep;
+  final int? temperature;
+  final int? powerOnHours;
+
+  /// Share of its rated life used (SSDs), in percent.
+  final int? wear;
+
+  factory DriveHealth.fromJson(Map<String, dynamic> json) => DriveHealth(
+    status: HealthStatus.values.firstWhere((s) => s.name == json['status'], orElse: () => HealthStatus.unknown),
+    reasons: (json['reasons'] as List).cast<String>(),
+    asleep: json['asleep'] as bool? ?? false,
+    temperature: (json['temperature'] as num?)?.toInt(),
+    powerOnHours: (json['powerOnHours'] as num?)?.toInt(),
+    wear: (json['wear'] as num?)?.toInt(),
   );
 }
 
@@ -93,15 +135,28 @@ enum StorageLayout {
 }
 
 class PoolDevice {
-  const PoolDevice({required this.path, required this.size, required this.errors});
+  const PoolDevice({required this.devid, required this.path, required this.size, required this.used, required this.errors});
+
+  /// btrfs's number for the drive within the pool.
+  final int devid;
 
   /// Null when the drive is missing.
   final String? path;
   final int size;
+
+  /// Bytes of the pool kept on this drive.
+  final int used;
   final int errors;
 
-  factory PoolDevice.fromJson(Map<String, dynamic> json) =>
-      PoolDevice(path: json['path'] as String?, size: _int(json['size']), errors: _int(json['errors']));
+  bool get missing => path == null;
+
+  factory PoolDevice.fromJson(Map<String, dynamic> json) => PoolDevice(
+    devid: _int(json['devid']),
+    path: json['path'] as String?,
+    size: _int(json['size']),
+    used: _int(json['used'] ?? 0),
+    errors: _int(json['errors']),
+  );
 }
 
 class Pool {
@@ -111,12 +166,21 @@ class Pool {
     this.used = 0,
     this.free = 0,
     this.dataProfile = '',
+    this.metadataProfile = '',
     this.missingDevices = false,
+    this.degraded = false,
+    this.restartNeeded = false,
+    this.devicesFound = 0,
+    this.totalDevices = 0,
     this.devices = const [],
     this.balancing = false,
     this.balancePercent,
+    this.scrubRunning = false,
     this.scrubErrors = false,
     this.lastScrub,
+    this.replacing = false,
+    this.replacePercent,
+    this.removing,
   });
 
   final PoolState state;
@@ -126,30 +190,61 @@ class Pool {
 
   /// "single", "dup", "raid1", or "mixed" while converting.
   final String dataProfile;
+  final String metadataProfile;
   final bool missingDevices;
+
+  /// Opened without one of its drives.
+  final bool degraded;
+
+  /// Still open the way it was while a drive was missing, after replacing it:
+  /// adding or removing drives waits until the server restarts.
+  final bool restartNeeded;
+
+  /// When unavailable: drives found, out of how many.
+  final int devicesFound;
+  final int totalDevices;
   final List<PoolDevice> devices;
   final bool balancing;
   final int? balancePercent;
+  final bool scrubRunning;
   final bool scrubErrors;
-  final String? lastScrub;
+  final DateTime? lastScrub;
+
+  /// A drive is being replaced (copying onto the new one).
+  final bool replacing;
+  final int? replacePercent;
+
+  /// The devid of a drive being removed, if any.
+  final int? removing;
 
   bool get mirrored => dataProfile == 'raid1';
 
-  /// Changing how files are kept (e.g. making copies on a new drive).
+  /// Partly mirrored: converting, or files saved while a drive was missing.
   bool get converting => dataProfile == 'mixed';
 
   /// Several drives used for space, without copies.
-  bool get spread => devices.length >= 2 && !mirrored && !converting;
+  bool get spread => devices.length >= 2 && dataProfile == 'single';
   bool get ready => state == PoolState.ready;
+
+  /// A change to the drives is running in the background.
+  bool get busy => balancing || replacing || removing != null;
   double get fraction => total == 0 ? 0 : used / total;
   int get deviceErrors => devices.fold(0, (sum, d) => sum + d.errors);
+  PoolDevice? get missingDevice => devices.where((d) => d.missing).firstOrNull;
 
   /// Something the user should know about, in plain words; null when healthy.
   String? get problem {
     if (state == PoolState.unavailable) {
-      return 'Your storage could not be opened. A drive may be disconnected.';
+      return devicesFound == 0
+          ? 'Your storage drives are not connected, so your files cannot be opened. Check their power and cables.'
+          : 'Your storage could not be opened. A drive may be disconnected.';
     }
-    if (missingDevices) return 'A storage drive is missing. Your files are still safe on the other drive.';
+    if (missingDevices) {
+      return dataProfile == 'single'
+          ? 'A storage drive is missing. Files kept on it cannot be opened until you reconnect it.'
+          : 'A storage drive is missing. Your files are safe on the other drive, but there is no second copy until you '
+                'replace it.';
+    }
     if (deviceErrors > 0 || scrubErrors) {
       return 'A storage drive reported errors. It may be failing; consider replacing it.';
     }
@@ -158,21 +253,38 @@ class Pool {
 
   factory Pool.fromJson(Map<String, dynamic> json) {
     final state = PoolState.values.firstWhere((s) => s.name == json['state'], orElse: () => PoolState.none);
+    if (state == PoolState.unavailable) {
+      return Pool(
+        state: state,
+        missingDevices: json['missingDevices'] as bool? ?? false,
+        devicesFound: _int(json['devicesFound'] ?? 0),
+        totalDevices: _int(json['totalDevices'] ?? 0),
+      );
+    }
     if (state != PoolState.ready) return Pool(state: state);
     final balance = json['balance'] as Map<String, dynamic>;
     final scrub = json['scrub'] as Map<String, dynamic>;
+    final replace = json['replace'] as Map<String, dynamic>?;
+    final removal = json['removal'] as Map<String, dynamic>?;
     return Pool(
       state: state,
       total: _int(json['total']),
       used: _int(json['used']),
       free: _int(json['free']),
       dataProfile: json['dataProfile'] as String,
+      metadataProfile: json['metadataProfile'] as String? ?? '',
       missingDevices: json['missingDevices'] as bool,
+      degraded: json['degraded'] as bool? ?? false,
+      restartNeeded: json['restartNeeded'] as bool? ?? false,
       devices: (json['devices'] as List).map((d) => PoolDevice.fromJson(d as Map<String, dynamic>)).toList(),
       balancing: balance['running'] as bool,
       balancePercent: (balance['percent'] as num?)?.toInt(),
+      scrubRunning: scrub['running'] as bool? ?? false,
       scrubErrors: scrub['errorsFound'] as bool,
-      lastScrub: scrub['lastRun'] as String?,
+      lastScrub: _date(scrub['lastRun']),
+      replacing: replace?['running'] as bool? ?? false,
+      replacePercent: (replace?['percent'] as num?)?.toInt(),
+      removing: removal?['running'] == true ? (removal!['devid'] as num?)?.toInt() : null,
     );
   }
 }

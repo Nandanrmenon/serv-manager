@@ -128,7 +128,29 @@ class ApiClient {
 
   // ---- storage ------------------------------------------------------------
 
-  Future<StorageOverview> storage() async => StorageOverview.fromJson(await _get('api/storage'));
+  /// [refreshHealth] asks the drives for their health now, instead of the last answer (up to 10 minutes old).
+  Future<StorageOverview> storage({bool refreshHealth = false}) async =>
+      StorageOverview.fromJson(await _get(refreshHealth ? 'api/storage?refresh=1' : 'api/storage'));
+
+  /// Copies everything from pool drive [devid] (missing or failing) onto [device].
+  Future<Job> replaceDisk(int devid, String device, {bool confirmErase = false}) async => Job.fromJson(
+    (await _post('api/storage/replace', {
+          'devid': devid,
+          'device': device,
+          if (confirmErase) 'confirmErase': 'ERASE',
+        }))['job']
+        as Map<String, dynamic>,
+  );
+
+  /// Takes pool drive [devid] out of storage, moving its files onto the others.
+  Future<Job> removeDisk(int devid) async =>
+      Job.fromJson((await _send('DELETE', 'api/storage/devices/$devid') as Map<String, dynamic>)['job'] as Map<String, dynamic>);
+
+  /// Makes copies of files that are kept only once (after running without a drive).
+  Future<Job> restoreMirror() async => Job.fromJson((await _post('api/storage/mirror'))['job'] as Map<String, dynamic>);
+
+  /// Starts the storage check now.
+  Future<void> scrubStorage() async => _send('POST', 'api/storage/scrub', body: const {});
 
   Future<Job> setupStorage(
     List<String> devices, {

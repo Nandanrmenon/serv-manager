@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { loadCatalog, type CatalogApp } from '../apps/catalog.ts';
 import { STORAGE_LABEL, type LsblkDevice } from '../storage/disks.ts';
-import type { FolderLocation, PoolStatus } from '../storage/types.ts';
+import type { SmartReport } from '../storage/health.ts';
+import type { ErrorCounts, FolderLocation, PoolStatus } from '../storage/types.ts';
 import { HelperError, type Helper } from './client.ts';
 
 const GB = 1000 ** 3;
@@ -18,14 +19,44 @@ interface MockDisk {
   system?: boolean;
   /** A filesystem left over from an old computer. */
   oldData?: { fstype: string; label: string };
+  /** false: unplugged (or dead): gone from the drive list. */
+  connected?: boolean;
+  /** Still labelled as storage after being replaced while unplugged. */
+  stale?: boolean;
+  /** SMART values that differ from a healthy drive's. */
+  smart?: Partial<SmartReport>;
+  /** btrfs error counters, while the drive is in the pool. */
+  errors?: Partial<ErrorCounts>;
+}
+
+interface Timed {
+  startedAt: number;
+  durationMs: number;
 }
 
 interface MockPool {
   uuid: string;
-  devices: string[];
-  profile: 'single' | 'raid1';
-  balance: { startedAt: number; durationMs: number } | null;
+  /** Pool drives by devid. A drive that goes missing stays listed. */
+  devices: { devid: number; disk: string }[];
+  nextDevid: number;
+  profile: 'single' | 'raid1' | 'mixed';
+  metadata: 'dup' | 'raid1';
+  mounted: boolean;
+  degraded: boolean;
+  balance: (Timed & { to: 'single' | 'raid1' }) | null;
+  replace: (Timed & { devid: number; disk: string }) | null;
+  replaceFinished: boolean;
+  removal: (Timed & { devid: number }) | null;
+  scrub: Timed | null;
+  lastScrub: Date | null;
 }
+
+/**
+ * Starting points for trying out recovery in demo mode (HORNBILL_MOCK_SCENARIO):
+ *  degraded – a mirror whose second drive has gone missing
+ *  failing  – a mirror whose second drive is wearing out
+ */
+export type MockScenario = 'degraded' | 'failing';
 
 /** ICU still uses some old zone names; Ubuntu lists the current ones. */
 const RENAMED: Record<string, string> = {
@@ -68,6 +99,7 @@ export class MockHelper implements Helper {
     { name: 'sda', model: 'WDC WD40EFZX-68AWUN0', serial: 'WD-WX12A3456789', size: 4 * TB, rota: true, tran: 'sata' },
     { name: 'sdb', model: 'ST4000VN006-3CW104', serial: 'ZW6123ABC', size: 4 * TB, rota: true, tran: 'sata' },
     { name: 'sdc', model: 'WDC WD20EZRZ-00Z5HB0', serial: 'WD-WCC4M1234567', size: 2 * TB, rota: true, tran: 'usb', oldData: { fstype: 'ntfs', label: 'Old backup' } },
+    { name: 'sdd', model: 'WDC WD60EFPX-68C5ZN0', serial: 'WD-WX92D61ABCDE', size: 6 * TB, rota: true, tran: 'sata' },
   ];
   pool: MockPool | null = null;
   /** username -> account */
@@ -90,9 +122,105 @@ export class MockHelper implements Helper {
   brokenVersions = new Set<string>();
 
   /** speed < 1 makes the fake delays shorter (tests use 0). */
-  constructor(options: { speed?: number; catalogDir?: string } = {}) {
+  constructor(options: { speed?: number; catalogDir?: string; scenario?: MockScenario } = {}) {
     this.speed = options.speed ?? 1;
     this.catalog = loadCatalog(options.catalogDir ?? path.join(import.meta.dirname, '../../../catalog'));
+    if (options.scenario) this.startWith(options.scenario);
+  }
+
+  private startWith(scenario: MockScenario) {
+    this.pool = {
+      uuid: randomUUID(),
+      devices: [
+        { devid: 1, disk: 'sda' },
+        { devid: 2, disk: 'sdb' },
+      ],
+      nextDevid: 3,
+      profile: 'raid1',
+      metadata: 'raid1',
+      mounted: scenario !== 'degraded',
+      degraded: false,
+      balance: null,
+      replace: null,
+      replaceFinished: false,
+      removal: null,
+      scrub: null,
+      lastScrub: new Date(Date.now() - 12 * 86_400_000),
+    };
+    const sdb = this.disk('sdb');
+    if (scenario === 'degraded') sdb.connected = false;
+    if (scenario === 'failing') {
+      sdb.smart = { reallocated: 61, pending: 24, uncorrectable: 24 };
+      sdb.errors = { read: 12, corruption: 3 };
+    }
+  }
+
+  /** Tests: something keeps storage open, so it cannot be reopened. */
+  storageBusy = false;
+
+  /** Plugs a drive back in (tests). */
+  reconnect(name: string): void {
+    this.disk(name).connected = true;
+  }
+
+  private disk(name: string): MockDisk {
+    return this.disks.find((d) => d.name === name)!;
+  }
+
+  private present(name: string): boolean {
+    return this.disk(name).connected !== false;
+  }
+
+  private missing(pool: MockPool): boolean {
+    return pool.devices.some((d) => !this.present(d.disk));
+  }
+
+  /** How far a timed operation is, from 0 to 1. */
+  private progress(t: Timed): number {
+    return Math.min(1, (Date.now() - t.startedAt) / t.durationMs);
+  }
+
+  private timed(ms: number): Timed {
+    return { startedAt: Date.now(), durationMs: Math.max(1, ms * this.speed) };
+  }
+
+  /** Moves running operations along; finished ones take effect. */
+  private tick(pool: MockPool) {
+    if (pool.balance && this.progress(pool.balance) >= 1) {
+      pool.profile = pool.balance.to;
+      pool.metadata = pool.balance.to === 'raid1' ? 'raid1' : 'dup';
+      pool.balance = null;
+    }
+    if (pool.replace && this.progress(pool.replace) >= 1) {
+      const entry = pool.devices.find((d) => d.devid === pool.replace!.devid)!;
+      // The old drive keeps its SMART history; btrfs's counters belonged to the pool.
+      const old = this.disk(entry.disk);
+      delete old.errors;
+      // btrfs wipes a drive it copied from, but cannot reach one that is unplugged.
+      if (!this.present(old.name)) old.stale = true;
+      entry.disk = pool.replace.disk;
+      pool.replace = null;
+      pool.replaceFinished = true;
+    }
+    if (pool.removal && this.progress(pool.removal) >= 1) {
+      const devid = pool.removal.devid;
+      const gone = pool.devices.find((d) => d.devid === devid)!;
+      delete this.disk(gone.disk).errors;
+      pool.devices = pool.devices.filter((d) => d.devid !== devid);
+      pool.removal = null;
+    }
+    if (pool.scrub && this.progress(pool.scrub) >= 1) {
+      pool.scrub = null;
+      pool.lastScrub = new Date();
+    }
+  }
+
+  /** The mounted pool, refusing while another change is running (as the helper does). */
+  private idlePool(): MockPool {
+    const pool = this.requirePool();
+    this.tick(pool);
+    if (pool.balance || pool.replace || pool.removal) fail('busy', 'Storage is still busy with an earlier change; try again when it finishes');
+    return pool;
   }
 
   private catalogApp(id: string): CatalogApp {
@@ -118,14 +246,20 @@ export class MockHelper implements Helper {
   }
 
   private requirePool(): MockPool {
-    return this.pool ?? fail('no_storage', 'Storage is not set up or not available right now');
+    return this.pool?.mounted ? this.pool : fail('no_storage', 'Storage is not set up or not available right now');
+  }
+
+  private inPool(name: string): boolean {
+    return this.pool?.devices.some((d) => d.disk === name) ?? false;
   }
 
   private eligible(path: string, eraseExisting: boolean): MockDisk {
-    const disk = this.disks.find((d) => `/dev/${d.name}` === path) ?? fail('not_found', `${path} is not a disk on this server`);
+    const disk =
+      this.disks.find((d) => `/dev/${d.name}` === path && d.connected !== false) ??
+      fail('not_found', `${path} is not a disk on this server`);
     if (disk.system) fail('system_disk', `${path} holds the operating system and cannot be used`);
-    if (this.pool?.devices.includes(disk.name)) fail('in_use', `${path} is already part of your storage`);
-    if (disk.oldData && !eraseExisting) fail('has_data', `${path} has data on it; erasing it must be confirmed`);
+    if (this.inPool(disk.name)) fail('in_use', `${path} is already part of your storage`);
+    if ((disk.oldData || disk.stale) && !eraseExisting) fail('has_data', `${path} has data on it; erasing it must be confirmed`);
     return disk;
   }
 
@@ -133,55 +267,84 @@ export class MockHelper implements Helper {
     return this.users.get(username) ?? fail('not_managed', `${username} is not a HornbillOS user`);
   }
 
-  private balanceState(pool: MockPool) {
-    if (!pool.balance) return { running: false, percent: null };
-    const done = (Date.now() - pool.balance.startedAt) / pool.balance.durationMs;
-    if (done >= 1) {
-      pool.balance = null;
-      pool.profile = 'raid1';
-      return { running: false, percent: null };
-    }
-    return { running: true, percent: Math.round(done * 100) };
-  }
-
   private readonly handlers = {
     'disks.list': () => ({
-      blockdevices: this.disks.map((d): LsblkDevice => {
-        const inPool = this.pool?.devices.includes(d.name) ?? false;
-        const base = {
-          name: d.name, path: `/dev/${d.name}`, type: 'disk', size: d.size, model: d.model, serial: d.serial,
-          rota: d.rota, tran: d.tran, fstype: null, label: null, uuid: null, mountpoints: [null],
-        } satisfies LsblkDevice;
-        if (d.system) {
+      blockdevices: this.disks
+        .filter((d) => d.connected !== false)
+        .map((d): LsblkDevice => {
+          const base = {
+            name: d.name, path: `/dev/${d.name}`, type: 'disk', size: d.size, model: d.model, serial: d.serial,
+            rota: d.rota, tran: d.tran, fstype: null, label: null, uuid: null, mountpoints: [null],
+          } satisfies LsblkDevice;
+          if (d.system) {
+            return {
+              ...base,
+              children: [
+                { ...base, name: `${d.name}p1`, path: `/dev/${d.name}p1`, type: 'part', size: 1.1 * GB, fstype: 'vfat', mountpoints: ['/boot/efi'] },
+                { ...base, name: `${d.name}p2`, path: `/dev/${d.name}p2`, type: 'part', size: d.size - 1.1 * GB, fstype: 'ext4', mountpoints: ['/'] },
+              ],
+            };
+          }
+          if (this.inPool(d.name)) {
+            const pool = this.pool!;
+            const first = pool.mounted && pool.devices.find((e) => this.present(e.disk))?.disk === d.name;
+            return { ...base, fstype: 'btrfs', label: STORAGE_LABEL, uuid: pool.uuid, mountpoints: [first ? '/srv/storage' : null] };
+          }
+          if (d.stale) return { ...base, fstype: 'btrfs', label: STORAGE_LABEL, uuid: this.pool?.uuid ?? null };
+          if (d.oldData) {
+            return {
+              ...base,
+              children: [{ ...base, name: `${d.name}1`, path: `/dev/${d.name}1`, type: 'part', fstype: d.oldData.fstype, label: d.oldData.label }],
+            };
+          }
+          return base;
+        }),
+    }),
+
+    'disks.health': () => ({
+      drives: this.disks
+        .filter((d) => d.connected !== false)
+        .map((d): SmartReport => {
+          const nvme = d.tran === 'nvme';
+          const usb = d.tran === 'usb';
           return {
-            ...base,
-            children: [
-              { ...base, name: `${d.name}p1`, path: `/dev/${d.name}p1`, type: 'part', size: 1.1 * GB, fstype: 'vfat', mountpoints: ['/boot/efi'] },
-              { ...base, name: `${d.name}p2`, path: `/dev/${d.name}p2`, type: 'part', size: d.size - 1.1 * GB, fstype: 'ext4', mountpoints: ['/'] },
-            ],
+            path: `/dev/${d.name}`,
+            supported: !usb,
+            asleep: false,
+            passed: usb ? null : true,
+            temperature: usb ? null : nvme ? 41 : 35 + (d.name.charCodeAt(2) % 4),
+            powerOnHours: usb ? null : nvme ? 6_120 : 21_400 + d.name.charCodeAt(2) * 97,
+            reallocated: nvme || usb ? null : 0,
+            pending: nvme || usb ? null : 0,
+            uncorrectable: nvme || usb ? null : 0,
+            crcErrors: nvme || usb ? null : 0,
+            percentUsed: nvme ? 7 : null,
+            availableSpare: nvme ? 100 : null,
+            spareThreshold: nvme ? 10 : null,
+            mediaErrors: nvme ? 0 : null,
+            criticalWarning: nvme ? 0 : null,
+            ...d.smart,
           };
-        }
-        if (inPool) {
-          const first = this.pool!.devices[0] === d.name;
-          return { ...base, fstype: 'btrfs', label: STORAGE_LABEL, uuid: this.pool!.uuid, mountpoints: [first ? '/srv/storage' : null] };
-        }
-        if (d.oldData) {
-          return {
-            ...base,
-            children: [{ ...base, name: `${d.name}1`, path: `/dev/${d.name}1`, type: 'part', fstype: d.oldData.fstype, label: d.oldData.label }],
-          };
-        }
-        return base;
-      }),
+        }),
     }),
 
     'storage.status': (): PoolStatus => {
       const pool = this.pool;
       if (!pool) return { state: 'none' };
-      const raw = pool.devices.reduce((sum, name) => sum + this.disks.find((d) => d.name === name)!.size, 0);
-      const balance = this.balanceState(pool);
-      const total = Math.round((pool.profile === 'raid1' ? raw / 2 : raw) * 0.995);
+      const missing = this.missing(pool);
+      if (!pool.mounted) {
+        const found = pool.devices.filter((d) => this.present(d.disk)).length;
+        return { state: 'unavailable', missingDevices: missing, devicesFound: found, totalDevices: pool.devices.length };
+      }
+      this.tick(pool);
+      const size = (name: string) => this.disk(name).size;
+      const raw = pool.devices.reduce((sum, d) => sum + size(d.disk), 0);
+      const mirrored = pool.profile !== 'single';
+      const largest = Math.max(...pool.devices.map((d) => size(d.disk)));
+      const total = Math.round((mirrored ? Math.min(raw / 2, raw - largest) : raw) * 0.995);
       const used = [...this.folders.values()].reduce((sum, f) => sum + f.bytes, 0) + 1.2 * GB;
+      const perDrive = (mirrored ? used * 2 : used) / pool.devices.length;
+      const zero: ErrorCounts = { write: 0, read: 0, flush: 0, corruption: 0, generation: 0 };
       return {
         state: 'ready',
         uuid: pool.uuid,
@@ -189,14 +352,39 @@ export class MockHelper implements Helper {
         total,
         used,
         free: total - used,
-        dataProfile: balance.running ? 'mixed' : pool.profile,
-        metadataProfile: pool.devices.length >= 2 ? 'raid1' : 'dup',
-        missingDevices: false,
-        devices: pool.devices.map((name, i) => ({
-          devid: i + 1, path: `/dev/${name}`, size: this.disks.find((d) => d.name === name)!.size, errors: 0,
-        })),
-        balance,
-        scrub: { lastRun: null, status: null, errorsFound: false },
+        dataProfile: pool.balance ? 'mixed' : pool.profile,
+        metadataProfile: pool.metadata,
+        missingDevices: missing,
+        degraded: pool.degraded && this.missing(pool),
+        restartNeeded: pool.degraded && !this.missing(pool),
+        devices: pool.devices.map(({ devid, disk }) => {
+          const here = this.present(disk);
+          const errorCounts = { ...zero, ...(here ? this.disk(disk).errors : {}) };
+          const leaving = pool.removal?.devid === devid ? 1 - this.progress(pool.removal) : 1;
+          return {
+            devid,
+            path: here ? `/dev/${disk}` : null,
+            size: here ? size(disk) : 0,
+            used: here ? Math.round(perDrive * leaving) : 0,
+            errors: Object.values(errorCounts).reduce((a, b) => a + b, 0),
+            errorCounts,
+          };
+        }),
+        balance: pool.balance
+          ? { running: true, percent: Math.round(this.progress(pool.balance) * 100) }
+          : { running: false, percent: null },
+        scrub: {
+          lastRun: pool.lastScrub?.toUTCString() ?? null,
+          status: pool.scrub ? 'running' : pool.lastScrub ? 'finished' : null,
+          running: pool.scrub !== null,
+          errorsFound: false,
+        },
+        replace: pool.replace
+          ? { running: true, percent: Math.floor(this.progress(pool.replace) * 100), finished: false }
+          : { running: false, percent: pool.replaceFinished ? 100 : null, finished: pool.replaceFinished },
+        removal: pool.removal
+          ? { running: true, failed: false, devid: pool.removal.devid }
+          : { running: false, failed: false, devid: null },
       };
     },
 
@@ -204,22 +392,119 @@ export class MockHelper implements Helper {
       if (this.pool) fail('storage_exists', 'Storage is already set up on this server');
       const disks = p.devices.map((path) => this.eligible(path, p.eraseExisting ?? false));
       await this.wait(3000);
-      for (const d of disks) delete d.oldData;
+      for (const d of disks) {
+        delete d.oldData;
+        delete d.stale;
+      }
       const mirrored = disks.length >= 2 && (p.layout ?? 'mirror') === 'mirror';
-      this.pool = { uuid: randomUUID(), devices: disks.map((d) => d.name), profile: mirrored ? 'raid1' : 'single', balance: null };
+      this.pool = {
+        uuid: randomUUID(),
+        devices: disks.map((d, i) => ({ devid: i + 1, disk: d.name })),
+        nextDevid: disks.length + 1,
+        profile: mirrored ? 'raid1' : 'single',
+        metadata: disks.length >= 2 ? 'raid1' : 'dup',
+        mounted: true,
+        degraded: false,
+        balance: null,
+        replace: null,
+        replaceFinished: false,
+        removal: null,
+        scrub: null,
+        lastScrub: null,
+      };
       return { uuid: this.pool.uuid, profile: this.pool.profile };
     },
 
     'storage.addDisk': async (p: { device: string; eraseExisting?: boolean; layout?: 'mirror' | 'all' }) => {
-      const pool = this.requirePool();
-      if (this.balanceState(pool).running) fail('busy', 'Storage is still reorganising; try again later');
+      const pool = this.idlePool();
+      if (this.missing(pool)) fail('degraded', 'A storage drive is missing; replace it instead of adding another');
+      if (pool.degraded) fail('restart_needed', 'Restart the server to finish the drive replacement before adding or removing drives');
       const disk = this.eligible(p.device, p.eraseExisting ?? false);
       await this.wait(1500);
       delete disk.oldData;
-      pool.devices.push(disk.name);
+      delete disk.stale;
+      pool.devices.push({ devid: pool.nextDevid++, disk: disk.name });
+      pool.metadata = 'raid1';
       const converting = pool.profile !== 'raid1' && (p.layout ?? 'mirror') === 'mirror';
-      if (converting) pool.balance = { startedAt: Date.now(), durationMs: Math.max(1, 20_000 * this.speed) };
+      if (converting) pool.balance = { ...this.timed(20_000), to: 'raid1' };
       return { converting };
+    },
+
+    'storage.mountDegraded': async () => {
+      const pool = this.pool ?? fail('no_storage', 'No HornbillOS storage was found on the connected drives');
+      if (pool.mounted) return { degraded: false, staleDrives: [] };
+      const missing = this.missing(pool);
+      if (!pool.devices.some((d) => this.present(d.disk))) fail('no_storage', 'None of the storage drives are connected');
+      await this.wait(1500);
+      pool.mounted = true;
+      pool.degraded = missing;
+      // Whatever is written now goes to one drive only, until the mirror is whole again.
+      if (missing && pool.profile === 'raid1') pool.profile = 'mixed';
+      const staleDrives = this.disks.filter((d) => d.stale && d.connected !== false).map((d) => `/dev/${d.name}`);
+      return { degraded: missing, staleDrives };
+    },
+
+    'storage.replace': async (p: { devid: number; device: string; eraseExisting?: boolean }) => {
+      const pool = this.idlePool();
+      const entry =
+        pool.devices.find((d) => d.devid === p.devid) ?? fail('not_found', `Drive ${p.devid} is not part of your storage`);
+      const disk = this.eligible(p.device, p.eraseExisting ?? false);
+      if (this.present(entry.disk) && disk.size < this.disk(entry.disk).size) {
+        fail('too_small', `${p.device} is smaller than the drive it would replace`);
+      }
+      await this.wait(800);
+      delete disk.oldData;
+      delete disk.stale;
+      pool.replace = { ...this.timed(25_000), devid: p.devid, disk: disk.name };
+      pool.replaceFinished = false;
+      return { started: true };
+    },
+
+    'storage.finishReplace': (p: { devid: number }) => {
+      const pool = this.idlePool();
+      pool.replaceFinished = false;
+      const entry = pool.devices.find((d) => d.devid === p.devid);
+      if (entry) delete this.disk(entry.disk).errors;
+      return { dataProfile: pool.profile, metadataProfile: pool.metadata };
+    },
+
+    'storage.reopen': async () => {
+      const pool = this.idlePool();
+      if (!pool.degraded || this.missing(pool)) return { reopened: false, restartNeeded: false };
+      await this.wait(2000);
+      if (this.storageBusy) return { reopened: false, restartNeeded: true };
+      pool.degraded = false;
+      return { reopened: true, restartNeeded: false };
+    },
+
+    'storage.convert': (p: { layout: 'mirror' | 'single'; soft?: boolean }) => {
+      const pool = this.idlePool();
+      if (p.layout === 'mirror' && this.missing(pool)) fail('degraded', 'A storage drive is missing; replace or remove it first');
+      if (p.layout === 'mirror' && pool.devices.length < 2) fail('one_drive', 'Keeping copies needs at least two drives');
+      pool.balance = { ...this.timed(p.layout === 'mirror' ? 15_000 : 8_000), to: p.layout === 'mirror' ? 'raid1' : 'single' };
+      return { started: true };
+    },
+
+    'storage.removeDisk': (p: { devid: number }) => {
+      const pool = this.idlePool();
+      if (!pool.devices.some((d) => d.devid === p.devid)) fail('not_found', `Drive ${p.devid} is not part of your storage`);
+      if (pool.degraded && !this.missing(pool)) {
+        fail('restart_needed', 'Restart the server to finish the drive replacement before adding or removing drives');
+      }
+      const left = pool.devices.length - 1;
+      if (left < 1) fail('last_drive', 'The last storage drive cannot be removed');
+      if (left === 1 && (pool.profile !== 'single' || pool.metadata === 'raid1')) {
+        fail('convert_first', 'Stop keeping copies before going down to one drive');
+      }
+      pool.removal = { ...this.timed(20_000), devid: p.devid };
+      return { started: true };
+    },
+
+    'storage.scrub': () => {
+      const pool = this.requirePool();
+      this.tick(pool);
+      pool.scrub ??= this.timed(15_000);
+      return { started: true };
     },
 
     'users.ensure': (p: { username: string; fullName: string }) => {
@@ -317,7 +602,7 @@ export class MockHelper implements Helper {
     },
 
     'sharing.apply': (p: SharingApply) => {
-      const on = p.enabled && this.pool !== null;
+      const on = p.enabled && (this.pool?.mounted ?? false);
       this.sharing = { ...p, running: on, shares: on ? p.shares : [], personal: on && p.personal };
       return { running: on };
     },

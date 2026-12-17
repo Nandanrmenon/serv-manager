@@ -11,9 +11,21 @@ import {
   appsStop,
 } from './apps.ts';
 import { disksList } from './disks.ts';
+import { disksHealth } from './health.ts';
 import { foldersCreate, foldersDelete, foldersMove, foldersSetMembers, foldersSize } from './folders.ts';
 import { sharingApply, sharingStatus } from './sharing.ts';
-import { storageAddDisk, storageCreate, storageStatus } from './storage.ts';
+import {
+  storageAddDisk,
+  storageConvert,
+  storageCreate,
+  storageFinishReplace,
+  storageReopen,
+  storageMountDegraded,
+  storageRemoveDisk,
+  storageReplace,
+  storageScrub,
+  storageStatus,
+} from './storage.ts';
 import { systemSetHostname, systemSetTimezone, systemSettings, systemTimezones } from './system.ts';
 import type { Action } from './types.ts';
 import {
@@ -33,10 +45,18 @@ export type { Action } from './types.ts';
  */
 export const actions: ReadonlyMap<string, Action<any>> = new Map<string, Action<any>>([
   ['disks.list', disksList],
+  ['disks.health', disksHealth],
 
   ['storage.status', storageStatus],
   ['storage.create', storageCreate],
   ['storage.addDisk', storageAddDisk],
+  ['storage.mountDegraded', storageMountDegraded],
+  ['storage.replace', storageReplace],
+  ['storage.finishReplace', storageFinishReplace],
+  ['storage.reopen', storageReopen],
+  ['storage.convert', storageConvert],
+  ['storage.removeDisk', storageRemoveDisk],
+  ['storage.scrub', storageScrub],
 
   ['users.ensure', usersEnsure],
   ['users.setSharePassword', usersSetSharePassword],

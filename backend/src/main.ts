@@ -37,10 +37,12 @@ try {
   process.exit(1);
 }
 
+// Open storage if it did not open at boot (a mirror with a drive missing).
 // Make sure every user has their Linux account (e.g. after an update or a restore).
 // Then finish storage setup if it was interrupted.
-ctx.users
-  .reconcileAccounts()
+ctx.storage
+  .checkOnStartup()
+  .then(() => ctx.users.reconcileAccounts())
   .catch((err: unknown) => app.log.warn({ err }, 'Could not check user accounts'))
   .then(() => ctx.storage.resumeSetup())
   .catch((err: unknown) => app.log.warn({ err }, 'Could not finish storage setup'))

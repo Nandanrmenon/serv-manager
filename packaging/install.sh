@@ -73,7 +73,9 @@ log "Node.js $(node -v)"
 
 # ---- System packages -------------------------------------------------------
 # btrfs-progs: storage pool. acl: folder permissions. samba: network shares.
-PACKAGES=(btrfs-progs acl samba)
+# smartmontools: drive health (installed without its mail-server recommends).
+PACKAGES=(btrfs-progs acl samba smartmontools)
+NO_RECOMMENDS=(smartmontools)
 # The server shows up by itself in Windows "Network" (wsdd-server: the wsdd
 # service; the wsdd package alone has no service) and the Mac Finder
 # (avahi). Without them sharing still works by address, so they are optional.
@@ -88,7 +90,9 @@ if ((${#missing[@]})); then
   log "Installing ${missing[*]}"
   apt_get update -qq
   for pkg in "${PACKAGES[@]}"; do
-    is_installed "$pkg" || apt_get install -y -qq "$pkg"
+    extra=()
+    [[ " ${NO_RECOMMENDS[*]} " == *" $pkg "* ]] && extra=(--no-install-recommends)
+    is_installed "$pkg" || apt_get install -y -qq "${extra[@]}" "$pkg"
   done
   for pkg in "${OPTIONAL[@]}"; do
     is_installed "$pkg" || apt_get install -y -qq "$pkg" ||
