@@ -4,6 +4,7 @@
 #
 # Folder layout (made by scripts/deploy-vm.sh and iso/build-iso.sh):
 #   backend/{dist,package.json}  helper/{dist,package.json}  ui/  catalog/  systemd/  bin/  avahi/
+#   update-key.pub (optional: the key HornbillOS updates are signed with)
 #
 # HORNBILL_NO_START=1: install and enable everything but do not start services.
 # HORNBILL_DEBS=/dir: install Ubuntu packages and Node.js only from this folder
@@ -149,6 +150,13 @@ else
   (cd "$PREFIX/backend.new" && npm install --omit=dev --no-audit --no-fund --loglevel=error)
 fi
 
+# Kept for HornbillOS updates: the key that checks them, and this installer,
+# which puts the previous version back if an update does not start.
+if [[ -f "$HERE/update-key.pub" ]]; then
+  install -m 0644 "$HERE/update-key.pub" "$PREFIX/update-key.pub"
+fi
+install -m 0755 "$HERE/install.sh" "$PREFIX/install.sh"
+
 # Swap in the new version only once everything above worked.
 for dir in "$PREFIX/backend" "$PREFIX/helper" "$UI_DIR" "$CATALOG_DIR"; do
   rm -rf "$dir.old"
@@ -170,7 +178,7 @@ log "Installing services"
 install -m 0644 "$HERE"/systemd/*.service "$HERE"/systemd/*.timer /etc/systemd/system/
 # Announce the server on the network so the HornbillOS app finds it (avahi
 # reads new service files by itself).
-if [[ -d /etc/avahi/services ]]; then
+if [[ -d /etc/avahi/services && -f "$HERE/avahi/hornbillos.service" ]]; then
   install -m 0644 "$HERE"/avahi/hornbillos.service /etc/avahi/services/hornbillos.service
 fi
 systemctl daemon-reload

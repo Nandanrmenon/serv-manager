@@ -122,6 +122,34 @@ Samba if needed, sets up the services, and prints the address to open. Logs:
 
 Settings live in `/etc/hornbillos/hornbillos.env`. State is in `/var/lib/hornbillos`.
 
+## Releasing
+
+Once, make the key that signs updates (it never leaves your computer and the
+GitHub secret):
+
+```sh
+node scripts/make-update-key.mjs ~/hornbillos-update-key.pem   # writes packaging/update-key.pub too
+gh secret set HORNBILL_UPDATE_KEY < ~/hornbillos-update-key.pem
+git add packaging/update-key.pub && git commit -m "Add the update signing key"
+```
+
+Back up the private key: servers only install updates signed with it.
+
+For each release:
+
+```sh
+node scripts/set-version.mjs 0.2.0            # backend, helper and the root package
+$EDITOR docs/releases/0.2.0.md                # optional: what's new, shown on servers
+git commit -am "HornbillOS 0.2.0" && git tag v0.2.0 && git push origin main v0.2.0
+```
+
+The **Installer ISO** workflow then publishes the ISO (in parts) and the signed
+update (`hornbillos-<version>.tar.gz`, `hornbillos-update.json` and its `.sig`).
+Servers find it through `releases/latest`, so desktop-app releases (`app-v*`)
+are never marked latest. Servers installed before the key existed have no
+`update-key.pub` and cannot check for updates; install the next ISO, or copy
+the key to `/usr/lib/hornbillos/update-key.pub`.
+
 ## Roadmap
 
 1. **Skeleton:** API, root helper, sign-in, live dashboard, drive list. *(done)*
@@ -151,8 +179,16 @@ Settings live in `/etc/hornbillos/hornbillos.env`. State is in `/var/lib/hornbil
    aside, not mounted, and can be erased and reused. After a drive is replaced while
    storage was open without it, storage is reopened normally (apps pause for a few
    seconds): Linux 6.8 crashed removing a drive in that state during testing.
-8. **Alerts:** notifications in the taskbar tray for drive problems, low space,
-   failed scrubs, stopped apps and available updates; optional email or ntfy.
-9. **HornbillOS updates:** signed releases, installed only when an administrator
-   chooses, with the previous version kept and restored automatically on failure.
+8. **Alerts:** *(done; not yet tried on a real server)* a bell in the taskbar tray
+   (and in the page layout's top bar) for failing or worn drives, a missing mirror
+   drive, low space, storage-check damage, apps that stopped by themselves, and
+   available updates. Each alert clears when its problem goes away. Problems can
+   also be sent by email (SMTP) and to phones with ntfy (Settings → Alerts).
+9. **HornbillOS updates:** *(done; tested with stand-ins, not yet on a real server)*
+   servers check the latest GitHub release twice a day and show it under
+   Settings → Updates; it installs only when an administrator chooses. The root
+   helper checks the release signature itself, keeps the previous version and a
+   copy of the database, and puts both back if the new version does not start.
+   Ubuntu keeps installing its own security fixes; HornbillOS says when they need
+   a restart.
 10. **HTTPS:** a certificate made on first boot; the interface moves to port 443.

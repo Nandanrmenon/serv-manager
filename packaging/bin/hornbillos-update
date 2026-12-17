@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Installs a HornbillOS update, keeping the previous version to put back.
+#
+#   hornbillos-update BUNDLE.tar.gz VERSION
+#
+# Started by the helper's system.update action in its own systemd unit
+# (hornbillos-update), after it checked the bundle's signature and checksum.
+# It must not run inside the helper: installing restarts the helper.
+#
+# 1. Keeps the installed version (and a copy of the database) in
+#    /var/lib/hornbillos-update/previous.
+# 2. Installs the new version with its own install.sh.
+# 3. Waits for the new version to answer. If it does not, puts the previous
+#    version and database back.
+# The outcome is written to /var/lib/hornbillos-update/status.json, which the
+# API reads after it restarts. Details go to the journal: journalctl -u hornbillos-update
+set -uo pipefail
+
+BUNDLE="$1"
+TARGET="$2"
+# Tests run this against a pretend install in a folder (packaging/test/). Never
+# set on a server: the helper starts this through systemd-run, which passes no
+# environment.
+R="${HORNBILL_TEST_ROOT:-}"
+DIR=$R/var/lib/hornbillos-update
+PREFIX=$R/usr/lib/hornbillos
+UI_DIR=$R/usr/share/hornbillos/ui
+CATALOG_DIR=$R/usr/share/hornbillos/catalog
+DATA=$R/var/lib/hornbillos
+UNITS=$R/etc/systemd/system
+NEW="$DIR/new"
+PREV="$DIR/previous"
+
+log() { echo "hornbillos-update: $*"; }
+
+FROM="$(node -p "require('$PREFIX/helper/package.json').version" 2>/dev/null || echo unknown)"
+
+status() { # state message
+  local finished=null message=null
+  [[ "$1" != running ]] && finished="\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\""
+  [[ -n "${2:-}" ]] && message="$(printf '%s' "$2" | node -e 'process.stdout.write(JSON.stringify(require("fs").readFileSync(0, "utf8")))')"
+  printf '{"state":"%s","from":"%s","to":"%s","message":%s,"finishedAt":%s}\n' \
+    "$1" "$FROM" "$TARGET" "$message" "$finished" >"$DIR/status.json.tmp"
+  mv "$DIR/status.json.tmp" "$DIR/status.json"
+}
+
+# Answers on the API with the expected version within the time given.
+answers() { # version seconds
+  local port
+  port="$(sed -n 's/^HORNBILL_PORT=\([0-9]*\).*/\1/p' "$R/etc/hornbillos/hornbillos.env" 2>/dev/null | tail -1)"
+  for _ in $(seq "$2"); do
+    if curl -fsS --max-time 3 "http://127.0.0.1:${port:-80}/api/health" 2>/dev/null | grep -q "\"version\":\"$1\""; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+fail_before_install() {
+  log "$1"
+  status failed "HornbillOS was not updated: $1"
+  rm -rf "$NEW" "$BUNDLE"
+  exit 1
+}
+
+status running
+
+# ---- Unpack -------------------------------------------------------------------
+rm -rf "$NEW"
+mkdir -p "$NEW"
+tar -xzf "$BUNDLE" -C "$NEW" || fail_before_install "the update could not be unpacked."
+[[ -x "$NEW/hornbillos/install.sh" ]] || fail_before_install "the update is missing its installer."
+
+# ---- Keep the installed version -------------------------------------------------
+# Laid out like a bundle, so the installer can put it back.
+log "Keeping HornbillOS $FROM"
+rm -rf "$PREV"
+mkdir -p "$PREV/backend" "$PREV/helper" "$PREV/systemd" "$PREV/avahi" "$PREV/db"
+cp -a "$PREFIX/backend/." "$PREV/backend/" &&
+  cp -a "$PREFIX/helper/." "$PREV/helper/" &&
+  cp -a "$PREFIX/bin" "$PREV/bin" &&
+  cp -a "$UI_DIR" "$PREV/ui" &&
+  cp -a "$CATALOG_DIR" "$PREV/catalog" &&
+  cp -a "$UNITS"/hornbillos*.service "$UNITS"/hornbillos*.timer "$PREV/systemd/" ||
+  fail_before_install "the installed version could not be copied (is the system drive full?)."
+[[ -f "$R/etc/avahi/services/hornbillos.service" ]] && cp -a "$R/etc/avahi/services/hornbillos.service" "$PREV/avahi/"
+[[ -f "$PREFIX/update-key.pub" ]] && cp -a "$PREFIX/update-key.pub" "$PREV/"
+# Versions from before updates existed did not keep their installer; the new
+# one can install the old files as well.
+if [[ -f "$PREFIX/install.sh" ]]; then cp -a "$PREFIX/install.sh" "$PREV/install.sh"; else cp -a "$NEW/hornbillos/install.sh" "$PREV/install.sh"; fi
+
+# The database, with the API stopped so the copy is consistent. The new version
+# may change it, and the old one may not understand the change.
+systemctl stop hornbillos.service
+for f in "$DATA"/hornbillos.db "$DATA"/hornbillos.db-wal "$DATA"/hornbillos.db-shm; do
+  [[ -f "$f" ]] && cp -a "$f" "$PREV/db/"
+done
+
+# ---- Install ------------------------------------------------------------------
+log "Installing HornbillOS $TARGET"
+if (cd "$NEW/hornbillos" && ./install.sh) && answers "$TARGET" 90; then
+  log "HornbillOS $TARGET is running"
+  status done
+  rm -rf "$NEW" "$BUNDLE"
+  exit 0
+fi
+
+# ---- Put the previous version back ----------------------------------------------------
+log "HornbillOS $TARGET did not start; putting $FROM back"
+systemctl stop hornbillos.service
+rm -f "$DATA"/hornbillos.db-wal "$DATA"/hornbillos.db-shm
+cp -a "$PREV/db/." "$DATA/"
+chown hornbillos:hornbillos "$DATA"/hornbillos.db* 2>/dev/null
+if (cd "$PREV" && ./install.sh) && answers "$FROM" 90; then
+  status failed "The update to $TARGET did not start, so HornbillOS $FROM was put back. Nothing else changed."
+else
+  status failed "The update to $TARGET did not start, and putting $FROM back did not work either. See: journalctl -u hornbillos-update"
+fi
+rm -rf "$NEW" "$BUNDLE"
+exit 1

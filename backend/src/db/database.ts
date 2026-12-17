@@ -118,6 +118,26 @@ const migrations: string[] = [
     PRIMARY KEY (user_id, key)
   );
   `,
+
+  // 7: alerts for administrators, and apps an administrator stopped on purpose
+  `
+  CREATE TABLE alerts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- what the alert is about, e.g. "drive.failing:WD-123"; one open alert per key
+    key         TEXT NOT NULL,
+    level       TEXT NOT NULL CHECK (level IN ('critical', 'warning', 'info')),
+    title       TEXT NOT NULL,
+    message     TEXT NOT NULL,
+    -- the desktop tool that deals with it (storage, apps, settings), if any
+    tool        TEXT,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    dismissed_at TEXT,
+    resolved_at TEXT
+  );
+  CREATE UNIQUE INDEX alerts_open ON alerts (key) WHERE resolved_at IS NULL;
+  ALTER TABLE apps ADD COLUMN stopped INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 /** Small helpers for the settings table. */

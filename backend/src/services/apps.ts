@@ -28,6 +28,8 @@ export interface InstalledApp {
   updateAvailable: boolean;
   /** The version before the last update can be brought back. */
   canUndo: boolean;
+  /** An administrator stopped it; not running is expected. */
+  stoppedOnPurpose: boolean;
 }
 
 export interface AppView extends CatalogApp {
@@ -47,6 +49,7 @@ interface AppRow {
   status: InstalledApp['status'];
   version: string | null;
   error: string | null;
+  stopped: number;
 }
 
 interface HelperStatus {
@@ -129,17 +132,28 @@ export class AppService {
   // ---- reading -------------------------------------------------------------
 
   private rows(): AppRow[] {
-    return this.db.prepare('SELECT id, settings, status, version, error FROM apps ORDER BY id').all() as unknown as AppRow[];
+    return this.db.prepare('SELECT id, settings, status, version, error, stopped FROM apps ORDER BY id').all() as unknown as AppRow[];
   }
 
   private row(id: string): AppRow | null {
-    return (this.db.prepare('SELECT id, settings, status, version, error FROM apps WHERE id = ?').get(id) as AppRow | undefined) ?? null;
+    return (this.db.prepare('SELECT id, settings, status, version, error, stopped FROM apps WHERE id = ?').get(id) as AppRow | undefined) ?? null;
   }
 
   private app(id: string): CatalogApp {
     return this.catalog.get(id) ?? (() => {
       throw notFound('There is no app with that name.');
     })();
+  }
+
+  /** An app is being installed, changed, updated or removed. */
+  busy(): boolean {
+    return this.jobs.active([JOB_KIND]) !== null;
+  }
+
+  /** Starting an app, for whatever reason, means it should be running again. */
+  private async startApp(id: string): Promise<void> {
+    await this.helper.call('apps.start', { id }, 20 * MINUTE);
+    this.db.prepare('UPDATE apps SET stopped = 0 WHERE id = ?').run(id);
   }
 
   private installedRow(id: string): AppRow {
@@ -196,6 +210,7 @@ export class AppService {
           error: row.error,
           updateAvailable: row.status !== 'installing' && app.version !== null && version !== null && version !== app.version,
           canUndo: live?.canUndo ?? false,
+          stoppedOnPurpose: row.stopped === 1,
         },
       };
     });
@@ -376,7 +391,7 @@ export class AppService {
         const version = await this.configure(app, values);
         job.update(35, `Downloading ${app.name}. This can take a while…`);
         await this.helper.call('apps.pull', { id }, 65 * MINUTE);
-        await this.helper.call('apps.start', { id }, 20 * MINUTE);
+        await this.startApp(id);
         await this.waitHealthy(app, job, 85);
         this.setStatus(id, 'ready', null, version ?? app.version);
         this.activity.record(actor, `Installed ${app.name}${app.version ? ` ${app.version}` : ''}`);
@@ -403,7 +418,7 @@ export class AppService {
         job.update(20, 'Saving settings…');
         await this.configure(app, values);
         this.db.prepare('UPDATE apps SET settings = ? WHERE id = ?').run(JSON.stringify(values), id);
-        await this.helper.call('apps.start', { id }, 20 * MINUTE);
+        await this.startApp(id);
         await this.waitHealthy(app, job, 60);
         this.setStatus(id, 'ready', null);
         this.activity.record(actor, `Changed the settings of ${app.name}`);
@@ -438,7 +453,7 @@ export class AppService {
         const version = await this.configure(app, values, true);
         job.update(30, `Downloading ${app.name} ${app.version}. This can take a while…`);
         await this.helper.call('apps.pull', { id }, 65 * MINUTE);
-        await this.helper.call('apps.start', { id }, 20 * MINUTE);
+        await this.startApp(id);
         await this.waitHealthy(app, job, 85);
         this.setStatus(id, 'ready', null, version ?? app.version);
         this.activity.record(actor, `Updated ${app.name} from ${from ?? 'an earlier version'} to ${app.version}`);
@@ -488,7 +503,11 @@ export class AppService {
     const row = this.installedRow(id);
     if (row.status === 'installing') throw conflict('busy', `${app.name} is still being installed.`);
     if (running) await this.requireStorageFor(app);
-    await this.helper.call(running ? 'apps.start' : 'apps.stop', { id }, 20 * MINUTE);
+    if (running) await this.startApp(id);
+    else {
+      await this.helper.call('apps.stop', { id }, 20 * MINUTE);
+      this.db.prepare('UPDATE apps SET stopped = 1 WHERE id = ?').run(id);
+    }
     this.activity.record(actor, `${running ? 'Started' : 'Stopped'} ${app.name}`);
     return this.view(id);
   }
@@ -519,7 +538,7 @@ export class AppService {
       void (async () => {
         try {
           await this.configure(app, values);
-          await this.helper.call('apps.start', { id: app.id }, 20 * MINUTE);
+          await this.startApp(app.id);
         } catch (err) {
           this.log.warn({ err, app: app.id }, 'Could not move an app to a renamed folder');
           this.setStatus(app.id, 'broken', `A folder it uses was renamed and ${app.name} could not be updated: ${AppService.message(err)}`);

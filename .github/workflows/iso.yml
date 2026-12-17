@@ -4,6 +4,11 @@
 #
 # GitHub release files are limited to 2 GiB and the ISO is about 4 GB, so a
 # release carries it in parts, with the checksum of the whole ISO.
+#
+# A release also carries the HornbillOS update that servers install from
+# Settings: the bundle, hornbillos-update.json and its signature, made with the
+# HORNBILL_UPDATE_KEY secret (see scripts/make-update-key.mjs). Release notes
+# come from docs/releases/<version>.md when it exists.
 name: Installer ISO
 
 on:
@@ -58,6 +63,13 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
             exit 1
           fi
+          for pkg in backend helper; do
+            v="$(node -p "require('./$pkg/package.json').version")"
+            if [[ "$v" != "$version" ]]; then
+              echo "::error::$pkg/package.json says $v, package.json says $version. Use scripts/set-version.mjs."
+              exit 1
+            fi
+          done
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Test
@@ -83,7 +95,24 @@ jobs:
           key: ubuntu-iso-${{ steps.ubuntu.outputs.name }}
 
       - name: Build ISO
-        run: iso/build-iso.sh
+        run: |
+          mkdir -p dist
+          KEEP_BUNDLE="$GITHUB_WORKSPACE/dist/hornbillos-${{ steps.version.outputs.version }}.tar.gz" iso/build-iso.sh
+
+      # Servers check this signature with packaging/update-key.pub before installing.
+      - name: Sign the update
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          HORNBILL_UPDATE_KEY: ${{ secrets.HORNBILL_UPDATE_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [[ ! -f packaging/update-key.pub ]]; then
+            echo "::error::packaging/update-key.pub is missing: run scripts/make-update-key.mjs once and commit it."
+            exit 1
+          fi
+          notes="docs/releases/$VERSION.md"
+          [[ -f "$notes" ]] || notes=""
+          node scripts/sign-update.mjs "dist/hornbillos-$VERSION.tar.gz" "$VERSION" $notes
 
       - uses: actions/upload-artifact@v4
         with:
@@ -98,7 +127,6 @@ jobs:
       - name: Split for the release
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          mkdir -p dist
           iso="hornbillos-${{ steps.version.outputs.version }}-amd64.iso"
           cp "iso/build/$iso.sha256" dist/
           # Delete the ISO as its parts are written, to stay within the disk.
@@ -126,8 +154,14 @@ jobs:
             then \`certutil -hashfile $iso SHA256\` and compare with the .sha256 file
 
           Write the ISO to a USB stick with Ventoy, balenaEtcher or Rufus, and boot from it.
+
+          Servers already running HornbillOS offer this version under Settings → Updates.
           EOF
+          if [[ -f "docs/releases/$VERSION.md" ]]; then
+            { echo; echo "## What's new"; echo; cat "docs/releases/$VERSION.md"; } >> notes.md
+          fi
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "HornbillOS $VERSION" \
-            --notes-file notes.md
+            --notes-file notes.md \
+            --latest

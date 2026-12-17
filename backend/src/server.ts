@@ -4,6 +4,7 @@ import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
+import { alertRoutes } from './api/alerts.ts';
 import { appRoutes } from './api/apps.ts';
 import { loadCatalog } from './apps/catalog.ts';
 import { authRoutes } from './api/auth.ts';
@@ -14,19 +15,23 @@ import { prefsRoutes } from './api/prefs.ts';
 import { sharingRoutes } from './api/sharing.ts';
 import { storageRoutes } from './api/storage.ts';
 import { systemRoutes } from './api/system.ts';
+import { updateRoutes } from './api/updates.ts';
 import { userRoutes } from './api/users.ts';
 import { SessionStore } from './auth/sessions.ts';
 import type { Config } from './config.ts';
 import { openDatabase } from './db/database.ts';
 import { HelperError, type Helper } from './helper/client.ts';
 import { ActivityLog } from './services/activity.ts';
+import { AlertService } from './services/alerts.ts';
 import { AppService, type AppTiming } from './services/apps.ts';
 import { AppError, helperErrorStatus } from './services/errors.ts';
 import { FolderService } from './services/folders.ts';
 import { JobRunner } from './services/jobs.ts';
+import { Monitor } from './services/monitor.ts';
 import { SettingsService } from './services/settings.ts';
 import { SharingService } from './services/sharing.ts';
 import { StorageService } from './services/storage.ts';
+import { UpdateService } from './services/updates.ts';
 import { UserService } from './services/users.ts';
 import { createSystem } from './system/index.ts';
 import { StatsHub } from './system/stats-hub.ts';
@@ -41,12 +46,14 @@ export interface ServerOverrides {
   sharingDelayMs?: number;
   /** How long app jobs wait for an app to come up (tests use 0). */
   appTiming?: Partial<AppTiming>;
+  /** Start the alert checks and update checks on timers (tests call them directly). */
+  background?: boolean;
 }
 
 export async function buildServer(
   config: Config,
   overrides: ServerOverrides = {},
-): Promise<{ app: FastifyInstance; ctx: AppContext }> {
+): Promise<{ app: FastifyInstance; ctx: AppContext & { monitor: Monitor } }> {
   const app = Fastify({
     logger: {
       level: process.env.HORNBILL_LOG_LEVEL ?? 'info',
@@ -89,6 +96,33 @@ export async function buildServer(
     overrides.appTiming,
   );
 
+  const updates = new UpdateService(
+    {
+      db,
+      helper,
+      activity,
+      dataDir: config.dataDir,
+      updateUrl: config.updateUrl,
+      keyFile: config.updateKeyFile,
+      mock: system.mode === 'mock',
+    },
+    app.log,
+  );
+  const alerts = new AlertService(
+    {
+      db,
+      activity,
+      // Links in emails and notifications: the server's first address on the network.
+      link: () => {
+        const ip = system.addresses()[0];
+        return ip ? `http://${ip}${config.port === 80 ? '' : `:${config.port}`}/` : null;
+      },
+    },
+    app.log,
+  );
+  updates.useAlerts(alerts);
+  const monitor = new Monitor({ alerts, storage, apps, updates, system }, app.log);
+
   const ctx: AppContext = {
     config,
     db,
@@ -104,6 +138,8 @@ export async function buildServer(
     settings,
     sharing,
     apps,
+    alerts,
+    updates,
   };
 
   app.decorateRequest('user', null);
@@ -144,14 +180,24 @@ export async function buildServer(
   await prefsRoutes(app, ctx);
   await sharingRoutes(app, ctx);
   await appRoutes(app, ctx);
+  await alertRoutes(app, ctx);
+  await updateRoutes(app, ctx);
 
   await serveUi(app, config.uiDir);
 
+  // Tests build servers with their own helper and run the checks themselves.
+  if (overrides.background ?? !overrides.helper) {
+    monitor.start();
+    updates.start();
+  }
+
   app.addHook('onClose', async () => {
+    monitor.stop();
+    updates.stop();
     await sharing.idle();
     db.close();
   });
-  return { app, ctx };
+  return { app, ctx: { ...ctx, monitor } };
 }
 
 /** Serves the built Flutter app, falling back to index.html for client-side routes. */

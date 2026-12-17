@@ -1,3 +1,4 @@
+import { PRODUCT_VERSION } from '../version.ts';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { loadCatalog, type CatalogApp } from '../apps/catalog.ts';
@@ -230,6 +231,16 @@ export class MockHelper implements Helper {
   private installedApp(id: string) {
     return this.apps.get(id) ?? fail('not_installed', `${id} is not installed`);
   }
+
+  update: {
+    state: 'idle' | 'running' | 'done' | 'failed';
+    from: string | null;
+    to: string | null;
+    message: string | null;
+    finishedAt: string | null;
+  } = { state: 'idle', from: null, to: null, message: null, finishedAt: null };
+  /** Ubuntu installed a kernel update (demo: shown until "Restart"). */
+  restartNeeded = true;
 
   private wait(ms: number) {
     return this.speed > 0 ? sleep(ms * this.speed) : Promise.resolve();
@@ -732,6 +743,27 @@ export class MockHelper implements Helper {
       }
       this.timezone = p.timezone;
       return { timezone: p.timezone };
+    },
+
+    // Updates: the demo pretends to install, taking a few seconds.
+    'system.updateStatus': () => ({ ...this.update }),
+
+    'system.update': (p: { version: string }) => {
+      if (this.update.state === 'running') fail('busy', 'An update is already being installed');
+      const from = this.update.state === 'done' && this.update.to ? this.update.to : PRODUCT_VERSION;
+      this.update = { state: 'running', from, to: p.version, message: null, finishedAt: null };
+      void this.wait(8000).then(() => {
+        this.update = { ...this.update, state: 'done', message: null, finishedAt: new Date().toISOString() };
+      });
+      return {};
+    },
+
+    'system.restartNeeded': () => ({ needed: this.restartNeeded, packages: this.restartNeeded ? ['linux-image-generic'] : [] }),
+
+    'system.restart': () => {
+      // Demo mode: nothing restarts; the notice goes away as if it had.
+      this.restartNeeded = false;
+      return {};
     },
   };
 }

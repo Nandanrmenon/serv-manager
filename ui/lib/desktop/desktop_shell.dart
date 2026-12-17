@@ -9,6 +9,8 @@ import '../api/models.dart';
 import '../api/stats_stream.dart';
 import '../api/storage_models.dart';
 import '../platform/platform.dart';
+import '../state/alerts_watcher.dart';
+import '../widgets/alerts_bell.dart';
 import '../screens/apps/apps_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/folders/folders_screen.dart';
@@ -40,6 +42,9 @@ class _DesktopShellState extends State<DesktopShell> {
   final _windows = WindowManager();
 
   StatsStream? _stats;
+
+  /// Open alerts for the tray bell; administrators only.
+  AlertsWatcher? _alerts;
   List<StoreApp> _apps = const [];
 
   /// Bumped to reload an app's page.
@@ -59,7 +64,10 @@ class _DesktopShellState extends State<DesktopShell> {
   @override
   void initState() {
     super.initState();
-    if (_isAdmin) _stats = StatsStream(widget.state.api)..start();
+    if (_isAdmin) {
+      _stats = StatsStream(widget.state.api)..start();
+      _alerts = AlertsWatcher(widget.state.api)..start();
+    }
     _windows.addListener(_scheduleSave);
     _restore();
   }
@@ -70,6 +78,7 @@ class _DesktopShellState extends State<DesktopShell> {
     if (_restored) _save();
     _windows.dispose();
     _stats?.close();
+    _alerts?.dispose();
     super.dispose();
   }
 
@@ -308,6 +317,9 @@ class _DesktopShellState extends State<DesktopShell> {
                   onOpen: _open,
                   onSignOut: widget.state.signOut,
                   onSwitchServer: widget.state.onSwitchServer,
+                  bell: _alerts == null
+                      ? null
+                      : AlertsBell(watcher: _alerts!, small: true, onOpen: (tool) => _openTool(toolForAlert(tool))),
                 ),
               ),
             ],

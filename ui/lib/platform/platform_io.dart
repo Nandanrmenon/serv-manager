@@ -60,6 +60,10 @@ String _configDir() {
 /// The app always has room for windows.
 bool get desktopLayoutSupported => true;
 
+/// The desktop app carries its own interface; it is updated with the app.
+const bool canReloadPage = false;
+void reloadPage() {}
+
 void openInBrowser(Uri uri) {
   launchUrl(uri, mode: LaunchMode.externalApplication);
 }

@@ -4,12 +4,14 @@ import type { Config } from '../config.ts';
 import type { Db } from '../db/database.ts';
 import type { Helper } from '../helper/client.ts';
 import type { ActivityLog } from '../services/activity.ts';
+import type { AlertService } from '../services/alerts.ts';
 import type { AppService } from '../services/apps.ts';
 import type { FolderService } from '../services/folders.ts';
 import type { JobRunner } from '../services/jobs.ts';
 import type { SettingsService } from '../services/settings.ts';
 import type { SharingService } from '../services/sharing.ts';
 import type { StorageService } from '../services/storage.ts';
+import type { UpdateService } from '../services/updates.ts';
 import type { UserService } from '../services/users.ts';
 import type { StatsHub } from '../system/stats-hub.ts';
 import type { SystemProvider } from '../system/types.ts';
@@ -30,6 +32,8 @@ export interface AppContext {
   settings: SettingsService;
   sharing: SharingService;
   apps: AppService;
+  alerts: AlertService;
+  updates: UpdateService;
 }
 
 declare module 'fastify' {

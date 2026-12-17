@@ -24,6 +24,7 @@ class Taskbar extends StatelessWidget {
     required this.onOpen,
     required this.onSignOut,
     this.onSwitchServer,
+    this.bell,
   });
 
   final WindowManager manager;
@@ -35,6 +36,9 @@ class Taskbar extends StatelessWidget {
 
   /// Desktop app only: back to the list of servers.
   final VoidCallback? onSwitchServer;
+
+  /// Alerts, in the tray (administrators only).
+  final Widget? bell;
 
   DesktopItem? _item(String id) => items.where((i) => i.id == id).firstOrNull;
 
@@ -107,6 +111,7 @@ class Taskbar extends StatelessWidget {
                         type: ChipType.warningContainer,
                       ),
                     ),
+                  ?bell,
                   const _Clock(),
                   _AccountMenu(
                     user: user,

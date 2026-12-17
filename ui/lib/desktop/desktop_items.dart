@@ -170,3 +170,11 @@ class ItemIcon extends StatelessWidget {
     );
   }
 }
+
+/// The tool an alert points at (the server names them storage, apps, dashboard, settings).
+Tool toolForAlert(String tool) => switch (tool) {
+  'storage' => Tool.storage,
+  'apps' => Tool.appStore,
+  'dashboard' => Tool.overview,
+  _ => Tool.settings,
+};

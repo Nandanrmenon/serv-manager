@@ -23,6 +23,10 @@ bool get desktopLayoutSupported => isChromium(web.window.navigator.userAgent);
 
 void openInBrowser(Uri uri) => web.window.open(uri.toString(), '_blank');
 
+/// After a HornbillOS update the server has a new interface: load it.
+const bool canReloadPage = true;
+void reloadPage() => web.window.location.reload();
+
 /// Old zone names some browsers still report, and the names Ubuntu uses.
 const _renamed = {
   'Asia/Calcutta': 'Asia/Kolkata',

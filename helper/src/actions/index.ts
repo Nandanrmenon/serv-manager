@@ -28,6 +28,7 @@ import {
 } from './storage.ts';
 import { systemSetHostname, systemSetTimezone, systemSettings, systemTimezones } from './system.ts';
 import type { Action } from './types.ts';
+import { systemRestart, systemRestartNeeded, systemUpdate, systemUpdateStatus } from './update.ts';
 import {
   usersEnsure,
   usersMakeOwner,
@@ -78,6 +79,10 @@ export const actions: ReadonlyMap<string, Action<any>> = new Map<string, Action<
   ['system.timezones', systemTimezones],
   ['system.setHostname', systemSetHostname],
   ['system.setTimezone', systemSetTimezone],
+  ['system.update', systemUpdate],
+  ['system.updateStatus', systemUpdateStatus],
+  ['system.restartNeeded', systemRestartNeeded],
+  ['system.restart', systemRestart],
 
   ['apps.status', appsStatus],
   ['apps.prepare', appsPrepare],

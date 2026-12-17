@@ -4,6 +4,7 @@
 #   iso/build-iso.sh                      download Ubuntu (once), build, write iso/build/hornbillos-<version>-amd64.iso
 #   SKIP_UI=1 iso/build-iso.sh            reuse the last web UI build
 #   UBUNTU_ISO=/path/to.iso iso/build-iso.sh   use an Ubuntu ISO you already have (its checksum is still verified)
+#   KEEP_BUNDLE=out.tar.gz iso/build-iso.sh    also keep the HornbillOS bundle (the release's update)
 #
 # What it does, and does not do:
 #   - Runs as your normal user and refuses to run as root.
@@ -83,6 +84,10 @@ VERSION="$(node -p "require('$ROOT/package.json').version")"
 OUT="$BUILD/hornbillos-$VERSION-amd64.iso"
 
 "$ROOT/scripts/build-bundle.sh" "$WORK/overlay/hornbillos/hornbillos.tar.gz"
+# KEEP_BUNDLE=path also keeps the bundle there: the release publishes it as the update.
+if [[ -n "${KEEP_BUNDLE:-}" ]]; then
+  cp "$WORK/overlay/hornbillos/hornbillos.tar.gz" "$KEEP_BUNDLE"
+fi
 cp "$ROOT/iso/autoinstall/user-data" "$ROOT/iso/autoinstall/meta-data" "$WORK/overlay/nocloud/"
 cp "$ROOT/iso/firstboot/hornbillos-firstboot" \
   "$ROOT/iso/firstboot/hornbillos-firstboot.service" \

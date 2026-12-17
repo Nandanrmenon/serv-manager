@@ -1,6 +1,7 @@
 # Builds the HornbillOS desktop app for Windows, macOS and Linux.
 # Push a tag like app-v1.2.0 to publish a release, or run it by hand to get
-# the files as workflow artifacts.
+# the files as workflow artifacts. App releases are never marked "latest":
+# servers look for their own updates in the latest release (see iso.yml).
 name: Desktop app
 
 on:
@@ -136,4 +137,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "HornbillOS app ${GITHUB_REF_NAME#app-v}" \
+            --latest=false \
             --notes "Desktop app for Windows, macOS and Linux. These builds are not code-signed yet: see the README for how to open them."

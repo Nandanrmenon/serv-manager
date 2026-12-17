@@ -12,7 +12,9 @@ import '../screens/settings/settings_screen.dart';
 import '../screens/sharing/sharing_screen.dart';
 import '../screens/storage/storage_screen.dart';
 import '../screens/users/users_screen.dart';
+import '../state/alerts_watcher.dart';
 import '../state/app_state.dart';
+import '../widgets/alerts_bell.dart';
 import '../widgets/brand.dart';
 import 'sections.dart';
 
@@ -31,6 +33,9 @@ class _AppShellState extends State<AppShell> {
 
   /// Live server figures; only administrators see the dashboard.
   StatsStream? _stats;
+
+  /// Open alerts for the bell; administrators only.
+  AlertsWatcher? _alerts;
   late Section _section = _isAdmin ? Section.dashboard : Section.folders;
 
   bool get _isAdmin => widget.state.user!.isAdmin;
@@ -39,12 +44,16 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    if (_isAdmin) _stats = StatsStream(widget.state.api)..start();
+    if (_isAdmin) {
+      _stats = StatsStream(widget.state.api)..start();
+      _alerts = AlertsWatcher(widget.state.api)..start();
+    }
   }
 
   @override
   void dispose() {
     _stats?.close();
+    _alerts?.dispose();
     super.dispose();
   }
 
@@ -120,6 +129,22 @@ class _AppShellState extends State<AppShell> {
       drawer: drawer,
       appBar: HAppBar(
         title: Text(_section.label),
+        actions: [
+          if (_alerts case final alerts?)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: AlertsBell(
+                watcher: alerts,
+                position: HPopoverPosition.bottom,
+                onOpen: (tool) => _select(switch (tool) {
+                  'storage' => Section.storage,
+                  'apps' => Section.apps,
+                  'dashboard' => Section.dashboard,
+                  _ => Section.settings,
+                }),
+              ),
+            ),
+        ],
         leading: narrow
             ? Padding(
                 padding: const EdgeInsets.only(left: 8, right: 4),

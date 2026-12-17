@@ -10,12 +10,14 @@ import '../../api/storage_models.dart';
 import '../../util/timezone.dart';
 import '../../widgets/feedback.dart';
 import '../../widgets/section_card.dart';
+import 'alerts_card.dart';
 import 'appearance_card.dart';
+import 'updates_card.dart';
 
 final _hostnamePattern = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,13}[a-z0-9])?$');
 
-/// Settings: server name and time zone (administrators), appearance and your
-/// password (everyone), and recent activity (administrators).
+/// Settings: server name and time zone, updates and alerts (administrators),
+/// appearance and your password (everyone), and recent activity (administrators).
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.api, required this.user});
 
@@ -34,6 +36,8 @@ class SettingsScreen extends StatelessWidget {
           spacing: 16,
           children: [
             if (user.isAdmin) _ServerCard(api: api),
+            if (user.isAdmin) UpdatesCard(api: api),
+            if (user.isAdmin) AlertsCard(api: api),
             const AppearanceCard(),
             _PasswordCard(api: api),
             if (user.isAdmin) _ActivityCard(api: api),

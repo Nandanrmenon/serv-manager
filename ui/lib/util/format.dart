@@ -60,3 +60,12 @@ String formatMemory(num bytes) {
   final digits = unit == 0 || value >= 100 ? 0 : 1;
   return '${_trim(value.toStringAsFixed(digits))} ${units[unit]}';
 }
+
+/// "just now", "5 minutes ago", "3 hours ago", "2 days ago".
+String formatAgo(DateTime time, {DateTime? now}) {
+  final d = (now ?? DateTime.now()).difference(time);
+  if (d.inMinutes < 1) return 'just now';
+  if (d.inMinutes < 60) return d.inMinutes == 1 ? '1 minute ago' : '${d.inMinutes} minutes ago';
+  if (d.inHours < 24) return d.inHours == 1 ? '1 hour ago' : '${d.inHours} hours ago';
+  return d.inDays == 1 ? 'yesterday' : '${d.inDays} days ago';
+}

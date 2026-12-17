@@ -18,6 +18,10 @@ export interface Config {
   /** Allow cross-origin requests (only needed when the UI runs from `flutter run`). */
   devCors: boolean;
   sessionTtlHours: number;
+  /** Where HornbillOS updates are published: hornbillos-update.json and its .sig live here. */
+  updateUrl: string;
+  /** Public key that signs updates (installed from packaging/update-key.pub). */
+  updateKeyFile: string;
 }
 
 function env(name: string): string | undefined {
@@ -48,5 +52,10 @@ export function loadConfig(): Config {
     ),
     devCors: env('HORNBILL_DEV_CORS') === '1' || !production,
     sessionTtlHours: Number(env('HORNBILL_SESSION_TTL_HOURS') ?? 24 * 7),
+    updateUrl: env('HORNBILL_UPDATE_URL') ?? 'https://github.com/Nandanrmenon/serv-manager/releases/latest/download/',
+    updateKeyFile: path.resolve(
+      env('HORNBILL_UPDATE_KEY') ??
+        (production ? '/usr/lib/hornbillos/update-key.pub' : path.join(import.meta.dirname, '../../packaging/update-key.pub')),
+    ),
   };
 }

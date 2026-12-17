@@ -93,7 +93,22 @@ export const BIN = {
   journalctl: '/usr/bin/journalctl',
   smartctl: '/usr/sbin/smartctl',
   systemdRun: '/usr/bin/systemd-run',
+  install: '/usr/bin/install',
+  sha256sum: '/usr/bin/sha256sum',
 } as const;
+
+/** Where the API leaves a downloaded update (owned by the hornbillos user). */
+export const UPDATE_INBOX = '/var/lib/hornbillos/updates';
+
+/** Root-only: the update being installed, the previous version, and the status file. */
+export const UPDATE_DIR = '/var/lib/hornbillos-update';
+
+/** Public key that release updates are signed with (packaging/update-key.pub). */
+export const UPDATE_KEY = '/usr/lib/hornbillos/update-key.pub';
+
+/** Runs the install in its own unit, because installing restarts this helper. */
+export const UPDATE_UNIT = 'hornbillos-update';
+export const UPDATE_SCRIPT = '/usr/lib/hornbillos/bin/hornbillos-update';
 
 /** Transient unit that runs "btrfs device remove", which can take hours. */
 export const REMOVE_UNIT = 'hornbillos-storage-remove';

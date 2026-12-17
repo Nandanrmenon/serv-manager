@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'alert_models.dart';
 import 'app_models.dart';
 import 'models.dart';
 import 'storage_models.dart';
@@ -321,6 +322,35 @@ class ApiClient {
   Future<List<ActivityEntry>> activity() async => ((await _get('api/activity'))['entries'] as List)
       .map((e) => ActivityEntry.fromJson(e as Map<String, dynamic>))
       .toList();
+
+  // ---- alerts -------------------------------------------------------------
+
+  Future<AlertsOverview> alerts() async => AlertsOverview.fromJson(await _get('api/alerts'));
+
+  Future<void> dismissAlert(int id) => _post('api/alerts/$id/dismiss');
+
+  Future<AlertChannels> alertChannels() async =>
+      AlertChannels.fromJson((await _get('api/alerts/channels'))['channels'] as Map<String, dynamic>);
+
+  Future<AlertChannels> saveAlertChannels(AlertChannels channels) async =>
+      AlertChannels.fromJson((await _put('api/alerts/channels', channels.toJson()))['channels'] as Map<String, dynamic>);
+
+  /// Sends a test alert through 'email' or 'ntfy'; throws with what went wrong.
+  Future<void> testAlert(String channel) => _post('api/alerts/test', {'channel': channel});
+
+  // ---- updates ------------------------------------------------------------
+
+  Future<UpdateState> updates() async =>
+      UpdateState.fromJson((await _get('api/updates'))['updates'] as Map<String, dynamic>);
+
+  Future<UpdateState> checkForUpdates() async =>
+      UpdateState.fromJson((await _post('api/updates/check'))['updates'] as Map<String, dynamic>);
+
+  Future<UpdateState> installUpdate() async =>
+      UpdateState.fromJson((await _post('api/updates/install'))['updates'] as Map<String, dynamic>);
+
+  /// Restarts the whole server a few seconds from now.
+  Future<void> restartServer() => _post('api/system/restart');
 
   /// WebSocket address for a path, matching the API's scheme (ws / wss).
   Uri webSocketUri(String path) {
