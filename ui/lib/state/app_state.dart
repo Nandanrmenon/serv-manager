@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:web/web.dart' as web;
+import '../platform/platform.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
@@ -9,13 +9,18 @@ enum AppStage { loading, unreachable, setup, wizard, signIn, ready }
 
 /// Top-level app state: is the server reachable, is it set up, who is signed in.
 class AppState extends ChangeNotifier {
-  AppState(this.api) {
+  AppState(this.api, {this._tokenKey = 'hornbillos.token', this.onSwitchServer}) {
     api.onUnauthorized = _sessionExpired;
   }
 
-  static const _tokenKey = 'hornbillos.token';
+  /// Where the sign-in is kept. The desktop app keeps one per server.
+  final String _tokenKey;
 
   final ApiClient api;
+
+  /// The desktop app's way back to its server list; null in the browser,
+  /// where the page belongs to one server.
+  final VoidCallback? onSwitchServer;
 
   AppStage stage = AppStage.loading;
   Health? health;
@@ -45,7 +50,7 @@ class AppState extends ChangeNotifier {
       _clearToken();
       stage = AppStage.setup;
     } else {
-      final saved = web.window.localStorage.getItem(_tokenKey);
+      final saved = storageGet(_tokenKey);
       if (saved != null) {
         api.token = saved;
         try {
@@ -96,7 +101,7 @@ class AppState extends ChangeNotifier {
 
   void _accept(Session session) {
     api.token = session.token;
-    web.window.localStorage.setItem(_tokenKey, session.token);
+    storageSet(_tokenKey, session.token);
     user = session.user;
     setupComplete = session.setupComplete;
     notice = null;
@@ -131,6 +136,6 @@ class AppState extends ChangeNotifier {
 
   void _clearToken() {
     api.token = null;
-    web.window.localStorage.removeItem(_tokenKey);
+    storageRemove(_tokenKey);
   }
 }

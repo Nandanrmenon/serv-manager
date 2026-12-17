@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=HornbillOS
+Comment=Manage your HornbillOS home server
+Exec=hornbillos
+Icon=hornbillos
+Categories=Utility;System;
+StartupWMClass=hornbillos
+Terminal=false

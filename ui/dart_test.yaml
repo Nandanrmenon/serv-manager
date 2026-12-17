@@ -1,0 +1,4 @@
+tags:
+  # Needs servers on the local network; see test/network/.
+  network:
+    skip: "Talks to the local network. Run with: flutter test test/network --run-skipped"

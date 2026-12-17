@@ -3,12 +3,12 @@ import 'dart:async';
 import 'package:hornbill/hornbill.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:web/web.dart' as web;
 
 import '../api/app_models.dart';
 import '../api/models.dart';
 import '../api/stats_stream.dart';
 import '../api/storage_models.dart';
+import '../platform/platform.dart';
 import '../screens/apps/apps_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/folders/folders_screen.dart';
@@ -123,10 +123,11 @@ class _DesktopShellState extends State<DesktopShell> {
 
   void _open(DesktopItem item) {
     final app = item.app;
-    if (app != null && !app.webEmbed) {
-      // This app does not work inside a window: give it its own tab.
-      final uri = app.webUri(Uri.base);
-      if (uri != null) web.window.open(uri.toString(), '_blank');
+    if (app != null && (isNativeApp || !app.webEmbed)) {
+      // The desktop app cannot show web pages in a window, and some apps do
+      // not work inside one: give it its own browser tab.
+      final uri = app.webUri(widget.state.api.baseUri);
+      if (uri != null) openInBrowser(uri);
       return;
     }
     _windows.open(item.id, size: item.size);
@@ -141,8 +142,8 @@ class _DesktopShellState extends State<DesktopShell> {
     if (item != null) {
       _open(item);
     } else {
-      final uri = app.webUri(Uri.base);
-      if (uri != null) web.window.open(uri.toString(), '_blank');
+      final uri = app.webUri(widget.state.api.baseUri);
+      if (uri != null) openInBrowser(uri);
     }
   }
 
@@ -160,7 +161,7 @@ class _DesktopShellState extends State<DesktopShell> {
   Widget _content(DesktopItem item, {required bool focused}) {
     final app = item.app;
     if (app != null) {
-      final uri = app.webUri(Uri.base);
+      final uri = app.webUri(widget.state.api.baseUri);
       if (uri == null) return const Center(child: Text('This app has no web page.'));
       return WebAppView(
         key: ValueKey('${item.id}#${_reloads[item.id] ?? 0}'),
@@ -192,7 +193,7 @@ class _DesktopShellState extends State<DesktopShell> {
   }
 
   List<Widget> _titleActions(BuildContext context, DesktopItem item) {
-    final uri = item.app?.webUri(Uri.base);
+    final uri = item.app?.webUri(widget.state.api.baseUri);
     if (uri == null) return const [];
     return webAppActions(context, uri, () => setState(() => _reloads[item.id] = (_reloads[item.id] ?? 0) + 1));
   }
@@ -306,6 +307,7 @@ class _DesktopShellState extends State<DesktopShell> {
                   isMock: widget.state.isMock,
                   onOpen: _open,
                   onSignOut: widget.state.signOut,
+                  onSwitchServer: widget.state.onSwitchServer,
                 ),
               ),
             ],

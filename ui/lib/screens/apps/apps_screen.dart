@@ -1,11 +1,11 @@
 import 'package:hornbill/hornbill.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:web/web.dart' as web;
 
 import '../../api/api_client.dart';
 import '../../api/app_models.dart';
 import '../../api/storage_models.dart';
+import '../../platform/platform.dart';
 import '../../widgets/feedback.dart';
 import '../../widgets/job_progress.dart';
 import '../../widgets/section_card.dart';
@@ -89,8 +89,8 @@ class _AppsScreenState extends State<AppsScreen> {
 
   void _open(StoreApp app) {
     if (widget.onOpenApp != null) return widget.onOpenApp!(app);
-    final uri = app.webUri(Uri.base);
-    if (uri != null) web.window.open(uri.toString(), '_blank');
+    final uri = app.webUri(widget.api.baseUri);
+    if (uri != null) openInBrowser(uri);
   }
 
   Future<void> _install(StoreApp app) async {
@@ -353,7 +353,7 @@ class _InstalledRow extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            if (app.webUri(Uri.base) != null)
+            if (app.hasWebPage)
               HButton(
                 label: const Text('Open'),
                 icon: Symbols.open_in_new_rounded,

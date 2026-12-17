@@ -23,20 +23,37 @@ class LoadingScreen extends StatelessWidget {
 }
 
 class UnreachableScreen extends StatelessWidget {
-  const UnreachableScreen({super.key, required this.onRetry});
+  const UnreachableScreen({super.key, required this.onRetry, this.onSwitchServer});
 
   final Future<void> Function() onRetry;
+
+  /// Desktop app only: back to the list of servers.
+  final VoidCallback? onSwitchServer;
 
   @override
   Widget build(BuildContext context) {
     return AuthLayout(
       title: 'Cannot reach your server',
       subtitle: 'Check that the server is switched on and connected to your network.',
-      child: HButton(
-        icon: Symbols.refresh_rounded,
-        label: const Text('Try again'),
-        fullWidth: true,
-        onPressed: onRetry,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          HButton(
+            icon: Symbols.refresh_rounded,
+            label: const Text('Try again'),
+            fullWidth: true,
+            onPressed: onRetry,
+          ),
+          if (onSwitchServer != null)
+            HButton(
+              label: const Text('Connect to a different server'),
+              variant: HButtonVariant.light,
+              color: HButtonColor.defaultColor,
+              fullWidth: true,
+              onPressed: onSwitchServer,
+            ),
+        ],
       ),
     );
   }

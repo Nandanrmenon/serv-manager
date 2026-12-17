@@ -3,7 +3,7 @@
 # Run as root from the unpacked folder:  sudo ./install.sh
 #
 # Folder layout (made by scripts/deploy-vm.sh and iso/build-iso.sh):
-#   backend/{dist,package.json}  helper/{dist,package.json}  ui/  catalog/  systemd/  bin/
+#   backend/{dist,package.json}  helper/{dist,package.json}  ui/  catalog/  systemd/  bin/  avahi/
 #
 # HORNBILL_NO_START=1: install and enable everything but do not start services.
 # HORNBILL_DEBS=/dir: install Ubuntu packages and Node.js only from this folder
@@ -78,7 +78,8 @@ PACKAGES=(btrfs-progs acl samba smartmontools)
 NO_RECOMMENDS=(smartmontools)
 # The server shows up by itself in Windows "Network" (wsdd-server: the wsdd
 # service; the wsdd package alone has no service) and the Mac Finder
-# (avahi). Without them sharing still works by address, so they are optional.
+# (avahi, which also lets the HornbillOS app find it). Without them everything
+# still works by address, so they are optional.
 OPTIONAL=(wsdd-server avahi-daemon)
 
 is_installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; }
@@ -167,6 +168,11 @@ fi
 # ---- Services --------------------------------------------------------------
 log "Installing services"
 install -m 0644 "$HERE"/systemd/*.service "$HERE"/systemd/*.timer /etc/systemd/system/
+# Announce the server on the network so the HornbillOS app finds it (avahi
+# reads new service files by itself).
+if [[ -d /etc/avahi/services ]]; then
+  install -m 0644 "$HERE"/avahi/hornbillos.service /etc/avahi/services/hornbillos.service
+fi
 systemctl daemon-reload
 systemctl enable --quiet hornbillos-helper.service hornbillos.service
 if [[ -n "${HORNBILL_NO_START:-}" ]]; then

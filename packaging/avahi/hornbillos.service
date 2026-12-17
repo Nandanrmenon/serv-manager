@@ -1,0 +1,11 @@
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!-- Installed by HornbillOS: lets the HornbillOS app find this server on the network. -->
+<service-group>
+  <name replace-wildcards="yes">%h</name>
+  <service>
+    <type>_hornbillos._tcp</type>
+    <port>80</port>
+    <txt-record>path=/</txt-record>
+  </service>
+</service-group>

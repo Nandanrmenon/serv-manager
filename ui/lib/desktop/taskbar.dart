@@ -23,6 +23,7 @@ class Taskbar extends StatelessWidget {
     required this.isMock,
     required this.onOpen,
     required this.onSignOut,
+    this.onSwitchServer,
   });
 
   final WindowManager manager;
@@ -31,6 +32,9 @@ class Taskbar extends StatelessWidget {
   final bool isMock;
   final ValueChanged<DesktopItem> onOpen;
   final VoidCallback onSignOut;
+
+  /// Desktop app only: back to the list of servers.
+  final VoidCallback? onSwitchServer;
 
   DesktopItem? _item(String id) => items.where((i) => i.id == id).firstOrNull;
 
@@ -108,6 +112,7 @@ class Taskbar extends StatelessWidget {
                     user: user,
                     onOpenSettings: () => onOpen(Tool.settings.item),
                     onSignOut: onSignOut,
+                    onSwitchServer: onSwitchServer,
                   ),
                 ],
               ),
@@ -543,11 +548,15 @@ class _AccountMenu extends StatelessWidget {
     required this.user,
     required this.onOpenSettings,
     required this.onSignOut,
+    this.onSwitchServer,
   });
 
   final User user;
   final VoidCallback onOpenSettings;
   final VoidCallback onSignOut;
+
+  /// Desktop app only: back to the list of servers.
+  final VoidCallback? onSwitchServer;
 
   @override
   Widget build(BuildContext context) {
@@ -601,6 +610,18 @@ class _AccountMenu extends StatelessWidget {
               onOpenSettings();
             },
           ),
+          if (onSwitchServer case final switchServer?)
+            HButton(
+              label: const Text('Switch server'),
+              icon: Symbols.dns_rounded,
+              variant: HButtonVariant.light,
+              color: HButtonColor.defaultColor,
+              fullWidth: true,
+              onPressed: () {
+                close();
+                switchServer();
+              },
+            ),
           HButton(
             label: const Text('Sign out'),
             icon: Symbols.logout_rounded,

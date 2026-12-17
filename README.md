@@ -5,10 +5,16 @@ Ubuntu Server with a friendly web interface: install it, open the address it
 shows in a browser, and manage storage, shared folders, apps and users from
 there.
 
+The web interface is made for **Chrome and Edge**. Firefox and Safari get the
+simpler page layout, because they draw the desktop too slowly. For the full
+desktop on any computer there is the **HornbillOS app** for Windows, macOS and
+Linux: it finds servers on the local network (or takes an address) and keeps a
+separate sign-in for each one.
+
 ## How it fits together
 
 ```
-Browser ── Flutter web UI (ui/)
+Browser or desktop app ── Flutter UI (ui/)
              │ HTTPS/JSON + WebSocket
              ▼
            hornbillos            Node API (backend/), runs as the unprivileged
@@ -27,8 +33,8 @@ users only ever see "drives" and "folders".
 |---|---|
 | `backend/` | API server: Fastify, SQLite (`node:sqlite`), sessions, system stats |
 | `helper/` | Root helper: no dependencies, one JSON request per line |
-| `ui/` | Flutter web app built with the [hornbill](https://pub.dev/packages/hornbill) components |
-| `packaging/` | systemd units and `install.sh` |
+| `ui/` | Flutter app built with the [hornbill](https://pub.dev/packages/hornbill) components: the web UI, and the desktop app (`ui/lib/connect/`) |
+| `packaging/` | systemd units, the avahi announcement, `install.sh`, and the desktop app's installers (`packaging/desktop/`) |
 | `scripts/` | Developer scripts (deploy to a test VM) |
 | `catalog/` | App Store: one folder per app, `app.json` + `compose.yml` (see its README) |
 | `iso/` | Installer ISO build and a QEMU test VM (see its README) |
@@ -60,6 +66,34 @@ windows, taskbar, launcher and widgets, with each account's layout saved on the
 server. Smaller screens get the page layout (`ui/lib/shell/`). The same screens
 (`ui/lib/screens/`) are used by both; open their dialogs with `showAppDialog`
 (`ui/lib/widgets/feedback.dart`) so they stay inside their window.
+
+Only Chromium browsers (Chrome, Edge) get the desktop; others get the page
+layout with a dismissible notice. Code that differs between the browser and the
+desktop app (stored settings, opening links, the time zone) lives in
+`ui/lib/platform/`.
+
+### The desktop app
+
+```sh
+cd ui
+flutter run -d linux        # or windows, macos
+```
+
+The app starts on a connect screen (`ui/lib/connect/`) listing recent servers
+and servers that announce `_hornbillos._tcp` over mDNS (avahi on the server,
+`packaging/avahi/`). Point it at `http://localhost:8080` for the mock. Its
+settings and sign-ins are kept in `~/.config/hornbillos/settings.json`
+(`%APPDATA%\HornbillOS` on Windows, `~/Library/Application Support/HornbillOS`
+on macOS). Installed apps open in the system browser.
+
+`.github/workflows/desktop-app.yml` builds a Windows installer, a macOS disk
+image and a Linux AppImage; push a tag like `app-v1.0.0` to publish a release.
+The builds are not code-signed yet, so Windows SmartScreen shows "More info →
+Run anyway", and macOS needs System Settings → Privacy & Security → "Open
+Anyway" the first time.
+
+`flutter test test/network --run-skipped` checks discovery and sign-in against
+a real server; see the comment at the top of that file.
 
 Checks:
 
@@ -106,7 +140,9 @@ Settings live in `/etc/hornbillos/hornbillos.env`. State is in `/var/lib/hornbil
    bottom with a launcher, open windows and a tray, and widgets in place of the
    dashboard. Installed apps open in a window, or in a browser tab when they refuse
    to be embedded. Each account's layout is kept on the server. Narrow screens and
-   phones keep the current sidebar layout.
+   phones keep the current sidebar layout. Firefox and Safari also get the sidebar
+   layout; the **HornbillOS desktop app** (Windows, macOS, Linux) brings the desktop
+   to any computer and finds servers on the network.
 7. **Drive health and recovery:** *(done; tested in a VM)* SMART and btrfs error counts
    turned into a good / watch / failing verdict per drive, storage that opens by itself
    with a mirror drive missing (apps come back on top of it), guided replacement of a

@@ -276,7 +276,7 @@ class InstalledDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canOpen = app.webUri(Uri.base) != null;
+    final canOpen = app.hasWebPage;
     return HDialog(
       title: Text('${app.name} is installed'),
       maxWidth: 480,

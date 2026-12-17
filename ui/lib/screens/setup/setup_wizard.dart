@@ -6,6 +6,7 @@ import '../../api/api_client.dart';
 import '../../api/storage_models.dart';
 import '../../state/app_state.dart';
 import '../../util/format.dart';
+import '../../platform/platform.dart';
 import '../../util/timezone.dart';
 import '../../widgets/brand.dart';
 import '../../widgets/disk_picker.dart';
@@ -123,7 +124,7 @@ class _ServerStepState extends State<_ServerStep> {
       final results = await Future.wait([widget.api.settings(), widget.api.timezones()]);
       final settings = results[0] as ServerSettings;
       final zones = results[1] as List<String>;
-      final detected = browserTimezone();
+      final detected = localTimezone();
       setState(() {
         _name.text = settings.hostname;
         _zones = zones;

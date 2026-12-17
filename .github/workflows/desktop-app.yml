@@ -1,0 +1,139 @@
+# Builds the HornbillOS desktop app for Windows, macOS and Linux.
+# Push a tag like app-v1.2.0 to publish a release, or run it by hand to get
+# the files as workflow artifacts.
+name: Desktop app
+
+on:
+  push:
+    tags: ['app-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.50.3'
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux
+          - os: windows-latest
+            target: windows
+          - os: macos-latest
+            target: macos
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/app-v* ]]; then
+            echo "name=${GITHUB_REF#refs/tags/app-v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=0.0.0-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Linux build tools
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+
+      - name: Test
+        working-directory: ui
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Build
+        working-directory: ui
+        run: >
+          flutter build ${{ matrix.target }} --release
+          --build-name "${VERSION%%-*}" --build-number "$GITHUB_RUN_NUMBER"
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+
+      - name: Package (Linux AppImage and tarball)
+        if: matrix.target == 'linux'
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          mkdir -p dist
+          bundle=ui/build/linux/x64/release/bundle
+          tar -C "$bundle" -czf "dist/HornbillOS-$VERSION-linux-x64.tar.gz" .
+
+          app=build/AppDir
+          mkdir -p "$app/opt/hornbillos"
+          cp -r "$bundle"/. "$app/opt/hornbillos/"
+          cp packaging/desktop/linux/AppRun "$app/AppRun"
+          cp packaging/desktop/linux/hornbillos.desktop "$app/"
+          cp ui/web/icons/Icon-512.png "$app/hornbillos.png"
+          curl -fsSL -o appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run "$app" "dist/HornbillOS-$VERSION-linux-x86_64.AppImage"
+
+      - name: Package (Windows installer and zip)
+        if: matrix.target == 'windows'
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          mkdir -p dist
+          (cd ui/build/windows/x64/runner/Release && 7z a -tzip "$GITHUB_WORKSPACE/dist/HornbillOS-$VERSION-windows-x64.zip" .)
+          command -v iscc >/dev/null || choco install innosetup -y --no-progress
+          export PATH="$PATH:/c/Program Files (x86)/Inno Setup 6"
+          # The double slash stops Git Bash from turning /D into a path.
+          iscc //DAppVersion="$VERSION" packaging/desktop/windows/hornbillos.iss
+
+      - name: Package (macOS disk image)
+        if: matrix.target == 'macos'
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          mkdir -p dist build/dmg
+          cp -R ui/build/macos/Build/Products/Release/HornbillOS.app build/dmg/
+          ln -s /Applications build/dmg/Applications
+          hdiutil create -volname HornbillOS -srcfolder build/dmg -format UDZO \
+            "dist/HornbillOS-$VERSION-macos.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hornbillos-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/app-v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "HornbillOS app ${GITHUB_REF_NAME#app-v}" \
+            --notes "Desktop app for Windows, macOS and Linux. These builds are not code-signed yet: see the README for how to open them."

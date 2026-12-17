@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:hornbill/hornbill.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:web/web.dart' as web;
+import '../platform/platform.dart';
 
 import '../api/api_client.dart';
 
@@ -160,14 +160,14 @@ class Appearance extends ChangeNotifier {
 
   static AppearanceSettings _readCache() {
     try {
-      final raw = web.window.localStorage.getItem(_cacheKey);
+      final raw = storageGet(_cacheKey);
       return raw == null ? const AppearanceSettings() : AppearanceSettings.fromJson(jsonDecode(raw));
     } catch (_) {
       return const AppearanceSettings();
     }
   }
 
-  void _writeCache() => web.window.localStorage.setItem(_cacheKey, jsonEncode(_value.toJson()));
+  void _writeCache() => storageSet(_cacheKey, jsonEncode(_value.toJson()));
 
   /// After signing in: take the account's appearance. An account without one
   /// keeps what this browser shows, and saves it.

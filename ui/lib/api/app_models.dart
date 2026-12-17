@@ -131,6 +131,10 @@ class StoreApp {
   List<AppSetting> get editableSettings => settings.where((s) => s.type != AppSettingType.secret).toList();
 
   /// The app's own page, on the address the panel was opened with.
+  /// It has a web page of its own (on its port of the server).
+  bool get hasWebPage => installed?.webPort != null && webScheme != null;
+
+  /// Its web page, on the same server as [panel] (the HornbillOS address).
   Uri? webUri(Uri panel) {
     final port = installed?.webPort;
     if (port == null || webScheme == null) return null;

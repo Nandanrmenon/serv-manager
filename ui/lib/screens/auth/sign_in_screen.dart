@@ -49,7 +49,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final hostname = Uri.base.host;
+    final hostname = widget.state.api.baseUri.host;
     final notice = widget.state.notice;
     return AuthLayout(
       title: 'Sign in',
@@ -88,6 +88,14 @@ class _SignInScreenState extends State<SignInScreen> {
               isLoading: _busy,
               onPressed: _busy ? null : _submit,
             ),
+            if (widget.state.onSwitchServer case final switchServer?)
+              HButton(
+                label: const Text('Connect to a different server'),
+                variant: HButtonVariant.light,
+                color: HButtonColor.defaultColor,
+                fullWidth: true,
+                onPressed: _busy ? null : switchServer,
+              ),
           ],
         ),
       ),

@@ -29,7 +29,7 @@ fi
 
 log "Packing"
 PKG="$STAGE/hornbillos"
-mkdir -p "$PKG/backend" "$PKG/helper" "$PKG/systemd" "$PKG/bin"
+mkdir -p "$PKG/backend" "$PKG/helper" "$PKG/systemd" "$PKG/bin" "$PKG/avahi"
 cp -r "$ROOT/backend/dist" "$ROOT/backend/package.json" "$PKG/backend/"
 # The API's npm modules, at the versions in package-lock.json, so installing needs
 # no internet. They are plain JavaScript (no native code), so building on any OS works.
@@ -53,6 +53,7 @@ cp -r "$ROOT/catalog" "$PKG/catalog"
 rm -f "$PKG/catalog/README.md"
 cp "$ROOT/packaging/systemd/"*.service "$ROOT/packaging/systemd/"*.timer "$PKG/systemd/"
 cp "$ROOT/packaging/bin/"* "$PKG/bin/"
+cp "$ROOT/packaging/avahi/"*.service "$PKG/avahi/"
 cp "$ROOT/packaging/install.sh" "$PKG/install.sh"
 tar -C "$STAGE" -czf "$OUT" hornbillos
 log "Bundle: $OUT ($(du -h "$OUT" | cut -f1))"
