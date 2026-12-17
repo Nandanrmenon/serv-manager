@@ -1,0 +1,131 @@
+# Builds the HornbillOS installer ISO (iso/build-iso.sh).
+# Run it by hand to get the ISO as a workflow artifact, or push a tag like
+# v0.2.0 (matching package.json's version) to publish a release.
+#
+# GitHub release files are limited to 2 GiB and the ISO is about 4 GB, so a
+# release carries it in parts, with the checksum of the whole ISO.
+name: Installer ISO
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.50.3'
+  NODE_VERSION: '24'
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Ubuntu ISO, the new ISO and its parts need about 13 GB; the runner
+      # starts with less free, so drop toolchains this build does not use.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Version
+        id: version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF#refs/tags/v}" != "$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          node scripts/check-catalog.mjs
+          (cd ui && flutter pub get && flutter analyze && flutter test)
+
+      # The same Ubuntu release as build-iso.sh picks; the script verifies the
+      # cached file against Ubuntu's checksums on every build anyway.
+      - name: Which Ubuntu ISO
+        id: ubuntu
+        run: |
+          name="$(curl -fsSL https://releases.ubuntu.com/24.04/SHA256SUMS |
+            grep -o 'ubuntu-24\.04[.0-9]*-live-server-amd64\.iso' | sort -V | tail -1)"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: iso/build/cache/${{ steps.ubuntu.outputs.name }}
+          key: ubuntu-iso-${{ steps.ubuntu.outputs.name }}
+
+      - name: Build ISO
+        run: iso/build-iso.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hornbillos-${{ steps.version.outputs.version }}-iso
+          path: |
+            iso/build/hornbillos-*-amd64.iso
+            iso/build/hornbillos-*-amd64.iso.sha256
+          compression-level: 0 # Already compressed; zipping only costs time.
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Split for the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          mkdir -p dist
+          iso="hornbillos-${{ steps.version.outputs.version }}-amd64.iso"
+          cp "iso/build/$iso.sha256" dist/
+          # Delete the ISO as its parts are written, to stay within the disk.
+          split -b 1900M -d -a 1 "iso/build/$iso" "dist/$iso.part"
+          rm "iso/build/$iso"
+          ls -lh dist
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          iso="hornbillos-$VERSION-amd64.iso"
+          parts="$(cd dist && ls "$iso".part* | paste -sd+)"
+          cat > notes.md <<EOF
+          The HornbillOS installer for 64-bit PCs (amd64).
+
+          The ISO is too big for one GitHub download, so it comes in parts. Download
+          every \`$iso.part*\` file and \`$iso.sha256\` into one folder, then join them:
+
+          - Linux and macOS: \`cat $iso.part* > $iso && sha256sum -c $iso.sha256\`
+            (on macOS, \`shasum -a 256 -c $iso.sha256\`)
+          - Windows (Command Prompt): \`copy /b $parts $iso\`,
+            then \`certutil -hashfile $iso SHA256\` and compare with the .sha256 file
+
+          Write the ISO to a USB stick with Ventoy, balenaEtcher or Rufus, and boot from it.
+          EOF
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "HornbillOS $VERSION" \
+            --notes-file notes.md

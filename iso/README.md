@@ -14,6 +14,12 @@ The ISO lands in `iso/build/hornbillos-<version>-amd64.iso` (with a `.sha256`).
 The Ubuntu ISO is downloaded once to `iso/build/cache/` and checked against
 Ubuntu's published checksums on every build.
 
+GitHub builds it too (`.github/workflows/iso.yml`): run **Installer ISO** from
+the Actions tab to get the ISO as a download, or push a tag matching
+`package.json`'s version (`v0.1.0`) to publish a release. GitHub allows 2 GiB
+per release file, so the release carries the ISO in parts with join
+instructions; the workflow download is the whole ISO.
+
 ## What the installer does
 
 1. The boot menu starts **Install HornbillOS** after 10 seconds. (Ubuntu's
