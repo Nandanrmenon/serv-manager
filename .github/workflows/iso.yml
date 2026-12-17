@@ -35,7 +35,9 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xorriso
+          # xorriso builds the ISO. The rest: flutter test compiles window_manager's
+          # native code for this machine, which needs a C compiler and these headers.
+          sudo apt-get install -y xorriso clang pkg-config libgtk-3-dev libx11-dev libxi-dev
 
       - uses: actions/setup-node@v4
         with:
