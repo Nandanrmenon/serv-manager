@@ -27,6 +27,9 @@ jobs:
   iso:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    # Publishing the release needs write access; the workflow default stays read.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
